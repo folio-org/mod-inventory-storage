@@ -27,7 +27,7 @@ import org.folio.rest.persist.PostgresClient;
 
 /**
  * Generic background migration that populates a join table from a jsonb array of reference ids in chunks.
- * The progress is kept in the background_migration_state table, so the migration is resumable.
+ * The progress is kept in the async_background_migration_state table, so the migration is resumable.
  * Everything table-specific is taken from {@link StateTableMigrationConfig}.
  */
 public class StateTableMigrationJobRunner implements AsyncMigrationJobRunner {
@@ -38,7 +38,7 @@ public class StateTableMigrationJobRunner implements AsyncMigrationJobRunner {
   private static final String CANCELLED = "CANCELLED";
 
   private static final Logger log = LogManager.getLogger(StateTableMigrationJobRunner.class);
-  private static final String STATE_TABLE = "background_migration_state";
+  private static final String STATE_TABLE = "async_background_migration_state";
   private static final UUID NIL_UUID = new UUID(0L, 0L);
   private static final int LOG_EVERY_N_CHUNKS = 10;
   private static final int MAX_ERROR_MESSAGE_LENGTH = 2000;

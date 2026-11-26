@@ -66,7 +66,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
     sql("DELETE FROM %s.instance_statistical_code");
     sql("DELETE FROM %s.instance");
     sql("DELETE FROM %s.statistical_code WHERE jsonb->>'code' LIKE 'migtest%%'");
-    sql("DELETE FROM %s.background_migration_state WHERE name = '" + NAME + "'");
+    sql("DELETE FROM %s.async_background_migration_state WHERE name = '" + NAME + "'");
   }
 
   @Test
@@ -131,7 +131,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
   public void postOnStartedWithoutResumeReturnsCurrentJob() {
     var current = job();
     get(new AsyncMigrationJobRepository(getContext(), okapiHeaders()).save(current.getId(), current));
-    sql("INSERT INTO %s.background_migration_state (name, status, job_id) VALUES ('" + NAME
+    sql("INSERT INTO %s.async_background_migration_state (name, status, job_id) VALUES ('" + NAME
       + "', 'STARTED', '" + current.getId() + "')");
     insertInstance(1, "[\"" + CODE_1 + "\"]");
     var jobsBefore = jobCount();
@@ -146,7 +146,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
     for (int i = 1; i <= 4; i++) {
       insertInstance(i, "[\"" + CODE_1 + "\"]");
     }
-    sql("INSERT INTO %s.background_migration_state (name, status, last_processed_id, processed_count) VALUES ('"
+    sql("INSERT INTO %s.async_background_migration_state (name, status, last_processed_id, processed_count) VALUES ('"
       + NAME + "', 'FAILED', '" + instanceId(2) + "', 2)");
     var job = submit(runner(), request(true, false));
     awaitState("COMPLETED");
@@ -162,7 +162,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
     }
     var old = job();
     get(new AsyncMigrationJobRepository(getContext(), okapiHeaders()).save(old.getId(), old));
-    sql("INSERT INTO %s.background_migration_state (name, status, job_id, last_processed_id, processed_count) "
+    sql("INSERT INTO %s.async_background_migration_state (name, status, job_id, last_processed_id, processed_count) "
       + "VALUES ('" + NAME + "', 'STARTED', '" + old.getId() + "', '" + instanceId(2) + "', 2)");
     var job = submit(runner(), request(true, false));
     assertThat(job.getId().equals(old.getId()), is(false));
@@ -215,7 +215,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
   public void restartResetsCounters() {
     insertInstance(1, "[\"" + CODE_1 + "\"]");
     insertInstance(2, "[\"" + CODE_1 + "\"]");
-    sql("INSERT INTO %s.background_migration_state (name, status, last_processed_id, processed_count, "
+    sql("INSERT INTO %s.async_background_migration_state (name, status, last_processed_id, processed_count, "
       + "inserted_count, skipped_count) VALUES ('" + NAME + "', 'COMPLETED', '" + instanceId(2)
       + "', 50, 40, 10)");
     submit(runner(), request(false, true));
@@ -317,7 +317,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
   }
 
   private Row stateRow() {
-    var rows = sql("SELECT * FROM %s.background_migration_state WHERE name = '" + NAME + "'");
+    var rows = sql("SELECT * FROM %s.async_background_migration_state WHERE name = '" + NAME + "'");
     return rows.rowCount() == 0 ? null : rows.iterator().next();
   }
 

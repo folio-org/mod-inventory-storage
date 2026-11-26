@@ -93,7 +93,7 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
   @Test
   public void stateRowExistsAfterTenantInit() {
     var rows = get(getPostgresClient().execute("SELECT status FROM "
-      + getPostgresClient().getSchemaName() + ".background_migration_state WHERE name = '"
+      + getPostgresClient().getSchemaName() + ".async_background_migration_state WHERE name = '"
       + MigrationName.INSTANCE_STATISTICAL_CODES.getValue() + "'"));
     assertThat(rows.rowCount(), is(1));
   }
