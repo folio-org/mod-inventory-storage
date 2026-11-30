@@ -87,7 +87,7 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
   public void canGetAvailableMigrations() {
     AsyncMigrations migrations = asyncMigration.getMigrations();
     assertNotNull(migrations);
-    assertEquals(Integer.valueOf(3), migrations.getTotalRecords());
+    assertEquals(Integer.valueOf(4), migrations.getTotalRecords());
   }
 
   @Test
@@ -95,6 +95,14 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
     var rows = get(getPostgresClient().execute("SELECT status FROM "
       + getPostgresClient().getSchemaName() + ".async_background_migration_state WHERE name = '"
       + MigrationName.INSTANCE_STATISTICAL_CODES.getValue() + "'"));
+    assertThat(rows.rowCount(), is(1));
+  }
+
+  @Test
+  public void stateRowExistsAfterTenantInitForHoldings() {
+    var rows = get(getPostgresClient().execute("SELECT status FROM "
+      + getPostgresClient().getSchemaName() + ".async_background_migration_state WHERE name = '"
+      + MigrationName.HOLDINGS_STATISTICAL_CODES.getValue() + "'"));
     assertThat(rows.rowCount(), is(1));
   }
 

@@ -33,7 +33,8 @@ public final class AsyncMigrationJobService {
   private static final List<AsyncMigrationJobRunner> MIGRATION_JOB_RUNNERS = List
     .of(new ShelvingOrderMigrationJobRunner(),
       new ItemOrderMigrationJobRunner(),
-      new StateTableMigrationJobRunner(StateTableMigrationConfig.INSTANCE_STATISTICAL_CODES_CONFIG));
+      new StateTableMigrationJobRunner(StateTableMigrationConfig.INSTANCE_STATISTICAL_CODES_CONFIG),
+      new StateTableMigrationJobRunner(StateTableMigrationConfig.HOLDINGS_STATISTICAL_CODES_CONFIG));
   private static final List<AsyncMigrationJob.JobStatus> ACCEPTABLE_STATUSES = List
     .of(AsyncMigrationJob.JobStatus.IN_PROGRESS, IDS_PUBLISHED);
 

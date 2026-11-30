@@ -1,5 +1,6 @@
 package org.folio.services.migration.async;
 
+import static org.folio.services.migration.MigrationName.HOLDINGS_STATISTICAL_CODES;
 import static org.folio.services.migration.MigrationName.INSTANCE_STATISTICAL_CODES;
 
 import org.folio.rest.jaxrs.model.AffectedEntity;
@@ -26,4 +27,9 @@ public record StateTableMigrationConfig(String migrationName, AffectedEntity aff
     new StateTableMigrationConfig(INSTANCE_STATISTICAL_CODES.getValue(), AffectedEntity.INSTANCE,
       "instance", "statisticalCodeIds", "statistical_code", "instance_statistical_code",
       "instance_id", "statistical_code_id");
+
+  public static final StateTableMigrationConfig HOLDINGS_STATISTICAL_CODES_CONFIG =
+    new StateTableMigrationConfig(HOLDINGS_STATISTICAL_CODES.getValue(), AffectedEntity.HOLDINGS,
+      "holdings_record", "statisticalCodeIds", "statistical_code", "holdings_record_statistical_code",
+      "holdings_record_id", "statistical_code_id");
 }

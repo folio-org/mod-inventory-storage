@@ -40,6 +40,7 @@ import org.junit.runners.Suite;
   AbstractInstanceRecordsApiTest.class,
   AsyncMigrationTest.class,
   InstanceStatisticalCodesMigrationTest.class,
+  HoldingsStatisticalCodesMigrationTest.class,
   AuditDeleteTest.class,
   BoundWithStorageTest.class,
   DereferencedItemStorageTest.class,
