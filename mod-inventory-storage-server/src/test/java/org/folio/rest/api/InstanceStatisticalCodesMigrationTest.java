@@ -9,7 +9,7 @@ import static org.folio.rest.jaxrs.model.AsyncMigrationJob.JobStatus.IN_PROGRESS
 import static org.folio.rest.persist.PgUtil.postgresClient;
 import static org.folio.rest.support.http.InterfaceUrls.migrationJobsUrl;
 import static org.folio.services.migration.MigrationName.INSTANCE_STATISTICAL_CODES;
-import static org.folio.services.migration.MigrationName.ITEM_ORDER_MIGRATION;
+import static org.folio.services.migration.MigrationName.ITEM_DATA_MIGRATION;
 import static org.folio.services.migration.async.StateTableMigrationConfig.INSTANCE_STATISTICAL_CODES_CONFIG;
 import static org.folio.utility.ModuleUtility.getClient;
 import static org.folio.utility.ModuleUtility.getVertx;
@@ -258,7 +258,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
 
   @Test
   public void combinedMigrationsRequestIsRejected() {
-    var request = new AsyncMigrationJobRequest().withMigrations(List.of(NAME, ITEM_ORDER_MIGRATION.getValue()));
+    var request = new AsyncMigrationJobRequest().withMigrations(List.of(NAME, ITEM_DATA_MIGRATION.getValue()));
     var response = get(getClient().post(migrationJobsUrl(""), request, TENANT_ID));
     assertThat(response.getStatusCode(), is(400));
   }

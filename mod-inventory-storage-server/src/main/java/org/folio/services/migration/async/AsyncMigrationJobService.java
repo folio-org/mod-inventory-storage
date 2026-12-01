@@ -32,7 +32,7 @@ public final class AsyncMigrationJobService {
   private static final Logger log = LogManager.getLogger(AsyncMigrationJobService.class);
   private static final List<AsyncMigrationJobRunner> MIGRATION_JOB_RUNNERS = List
     .of(new ShelvingOrderMigrationJobRunner(),
-      new ItemOrderMigrationJobRunner(),
+      new ItemDataMigrationJobRunner(),
       new StateTableMigrationJobRunner(StateTableMigrationConfig.INSTANCE_STATISTICAL_CODES_CONFIG),
       new StateTableMigrationJobRunner(StateTableMigrationConfig.HOLDINGS_STATISTICAL_CODES_CONFIG));
   private static final List<AsyncMigrationJob.JobStatus> ACCEPTABLE_STATUSES = List

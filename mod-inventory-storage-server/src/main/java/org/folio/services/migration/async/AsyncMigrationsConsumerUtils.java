@@ -50,7 +50,7 @@ public final class AsyncMigrationsConsumerUtils {
 
     var availableMigrations = Set.of(
       new ShelvingOrderAsyncMigrationService(vertxContext, headers),
-      new ItemOrderMigrationService(vertxContext, headers));
+      new ItemDataMigrationService(vertxContext, headers));
     var jobService = new AsyncMigrationJobService(vertxContext, headers);
 
     var migrationEvents = buildIdsForMigrations(tenantEntry.getValue());

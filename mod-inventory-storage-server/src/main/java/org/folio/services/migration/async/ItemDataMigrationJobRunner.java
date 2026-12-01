@@ -2,7 +2,7 @@ package org.folio.services.migration.async;
 
 import static java.lang.String.format;
 import static org.folio.rest.impl.ItemStorageApi.ITEM_TABLE;
-import static org.folio.services.migration.MigrationName.ITEM_ORDER_MIGRATION;
+import static org.folio.services.migration.MigrationName.ITEM_DATA_MIGRATION;
 
 import io.vertx.core.Future;
 import io.vertx.sqlclient.Row;
@@ -13,13 +13,13 @@ import org.folio.rest.jaxrs.model.AffectedEntity;
 import org.folio.rest.persist.Conn;
 import org.folio.utils.DatabaseUtils;
 
-public class ItemOrderMigrationJobRunner extends AbstractAsyncMigrationJobRunner {
+public class ItemDataMigrationJobRunner extends AbstractAsyncMigrationJobRunner {
 
   private static final String SELECT_SQL = "SELECT DISTINCT(holdingsrecordid) as id FROM %s;";
 
   @Override
   public String getMigrationName() {
-    return ITEM_ORDER_MIGRATION.getValue();
+    return ITEM_DATA_MIGRATION.getValue();
   }
 
   @Override
