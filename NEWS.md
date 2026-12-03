@@ -31,6 +31,7 @@
 * Fix HttpClient memory leak in `SettingsService`: reuse shared client instead of creating one per request ([MODINVSTOR-1620](https://folio-org.atlassian.net/browse/MODINVSTOR-1620))
 * Fix tenant install failing with "sequence must have same owner as table it is linked to" when the shared DB pool is used ([MODINVSTOR-1611](https://folio-org.atlassian.net/browse/MODINVSTOR-1611))
 * Improve performance of `GET /inventory-view/instances` lookup by instance HRID by serving a single `instance.hrid` or `instanceHrid` term from the new indexed `instance_hrid` column of `instance_holdings_item_view` ([MODINVSTOR-1615](https://folio-org.atlassian.net/browse/MODINVSTOR-1615))
+* Add default sort by name for instance custom links retrieval ([MODINVSTOR-1636](https://folio-org.atlassian.net/browse/MODINVSTOR-1636))
 
 ### Tech Dept
 * Set "permissions: contents: read" in maven.yml ([FOLIO-4553](https://folio-org.atlassian.net/browse/FOLIO-4553))
