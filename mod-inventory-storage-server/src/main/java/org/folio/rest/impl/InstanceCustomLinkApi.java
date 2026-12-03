@@ -7,6 +7,7 @@ import io.vertx.core.AsyncResult;
 import io.vertx.core.Context;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -24,6 +25,9 @@ import org.folio.rest.jaxrs.model.Parameter;
 import org.folio.services.instance.InstanceCustomLinkService;
 import org.folio.spring.SpringContextUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.z3950.zing.cql.CQLParseException;
+import org.z3950.zing.cql.CQLParser;
+import org.z3950.zing.cql.CQLSortNode;
 
 @SuppressWarnings("java:S6813")
 public class InstanceCustomLinkApi extends BaseApi<InstanceCustomLink, InstanceCustomLinks>
@@ -31,6 +35,8 @@ public class InstanceCustomLinkApi extends BaseApi<InstanceCustomLink, InstanceC
 
   public static final String INSTANCE_CUSTOM_LINK_TYPE_TABLE = "instance_custom_link";
 
+  private static final String DEFAULT_SORT = " sortBy name";
+  private static final String DEFAULT_QUERY = "cql.allRecords=1" + DEFAULT_SORT;
   private static final String FIELD_NAME = "name";
   private static final String FIELD_LINK_TEXT = "linkText";
   private static final String FIELD_LINK = "link";
@@ -48,7 +54,21 @@ public class InstanceCustomLinkApi extends BaseApi<InstanceCustomLink, InstanceC
   public void getInstanceCustomLinks(String query, String totalRecords, int offset, int limit,
                                      Map<String, String> headers, Handler<AsyncResult<Response>> asyncResultHandler,
                                      Context vertxContext) {
-    getEntities(query, totalRecords, offset, limit, headers, asyncResultHandler);
+    getEntities(withDefaultSort(query), totalRecords, offset, limit, headers, asyncResultHandler);
+  }
+
+  static String withDefaultSort(String query) {
+    if (StringUtils.isBlank(query)) {
+      return DEFAULT_QUERY;
+    }
+    try {
+      if (new CQLParser().parse(query) instanceof CQLSortNode) {
+        return query;
+      }
+    } catch (CQLParseException | IOException e) {
+      return query;
+    }
+    return query + DEFAULT_SORT;
   }
 
   @Validate
