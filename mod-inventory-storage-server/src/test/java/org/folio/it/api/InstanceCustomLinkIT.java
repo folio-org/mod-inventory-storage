@@ -2,16 +2,20 @@ package org.folio.it.api;
 
 import static org.folio.HttpStatus.HTTP_CREATED;
 import static org.folio.HttpStatus.HTTP_NO_CONTENT;
+import static org.folio.HttpStatus.HTTP_OK;
 import static org.folio.HttpStatus.HTTP_UNPROCESSABLE_ENTITY;
 import static org.folio.services.instance.InstanceCustomLinkService.INSTANCE_CUSTOM_LINK_TABLE;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.VertxTestContext;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -102,6 +106,64 @@ class InstanceCustomLinkIT extends BaseReferenceDataIntegrationTest<InstanceCust
   @BeforeEach
   void beforeEach(Vertx vertx, VertxTestContext ctx) {
     deleteAllInstanceCustomLinkData(vertx, ctx);
+  }
+
+  @Test
+  void getReturnsLinksSortedByNameByDefault(Vertx vertx, VertxTestContext ctx) {
+    var client = vertx.createHttpClient();
+    createLinks(client, "charlie", "alpha", "bravo")
+      .compose(v -> doGet(client, resourceUrl()))
+      .onComplete(verifyStatus(ctx, HTTP_OK))
+      .onComplete(ctx.succeeding(response -> {
+        ctx.verify(() -> assertThat(linkNames(response), is(List.of("alpha", "bravo", "charlie"))));
+        ctx.completeNow();
+      }));
+  }
+
+  @Test
+  void getHonoursExplicitSort(Vertx vertx, VertxTestContext ctx) {
+    var client = vertx.createHttpClient();
+    var query = URLEncoder.encode("cql.allRecords=1 sortBy name/sort.descending", StandardCharsets.UTF_8);
+    createLinks(client, "charlie", "alpha", "bravo")
+      .compose(v -> doGet(client, resourceUrl() + "?query=" + query))
+      .onComplete(verifyStatus(ctx, HTTP_OK))
+      .onComplete(ctx.succeeding(response -> {
+        ctx.verify(() -> assertThat(linkNames(response), is(List.of("charlie", "bravo", "alpha"))));
+        ctx.completeNow();
+      }));
+  }
+
+  @Test
+  void getSortsFilteredQueryByName(Vertx vertx, VertxTestContext ctx) {
+    var client = vertx.createHttpClient();
+    var query = URLEncoder.encode("source==local", StandardCharsets.UTF_8);
+    createLinks(client, "charlie", "alpha", "bravo")
+      .compose(v -> doGet(client, resourceUrl() + "?query=" + query))
+      .onComplete(verifyStatus(ctx, HTTP_OK))
+      .onComplete(ctx.succeeding(response -> {
+        ctx.verify(() -> assertThat(linkNames(response), is(List.of("alpha", "bravo", "charlie"))));
+        ctx.completeNow();
+      }));
+  }
+
+  private Future<Void> createLinks(HttpClient client, String... names) {
+    Future<Void> chain = Future.succeededFuture();
+    for (var name : names) {
+      var req = new JsonObject()
+        .put("name", name)
+        .put("linkText", "text " + name)
+        .put("link", "https://base.host/" + name)
+        .put("source", "local")
+        .put("show", true);
+      chain = chain.compose(v -> doPost(client, resourceUrl(), req).<Void>mapEmpty());
+    }
+    return chain;
+  }
+
+  private static List<String> linkNames(TestResponse response) {
+    return response.jsonBody().getJsonArray("instanceCustomLinks").stream()
+      .map(o -> ((JsonObject) o).getString("name"))
+      .toList();
   }
 
   @Test
