@@ -4,7 +4,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
-import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -155,17 +154,18 @@ class ConsortiumServiceImplTest extends BaseWireMockTest {
     WIRE_MOCK.stubFor(post(INSTANCE_SHARE_PATH)
       .willReturn(WireMock.created().withBody(sharingInstanceResult.encodePrettily())));
 
-    consortiumServiceImpl.shareInstance(CONSORTIUM_ID, sharingInstance, headers).onComplete(ar -> {
-      testContext.verify(() -> {
-        verify(postRequestedFor(urlMatching(INSTANCE_SHARE_PATH))
-          .withHeader(XOkapiHeaders.TENANT, equalTo(TENANT_ID))
-          .withHeader(XOkapiHeaders.TOKEN, equalTo(TOKEN))
-          .withHeader(XOkapiHeaders.URL, WireMock.equalTo(WIRE_MOCK.baseUrl())));
-        assertTrue(ar.succeeded());
-        assertEquals(SharingStatus.COMPLETE, ar.result().getStatus());
+    consortiumServiceImpl.shareInstance(CONSORTIUM_ID, sharingInstance, headers)
+      .onComplete(ar -> {
+        testContext.verify(() -> {
+          WIRE_MOCK.verify(postRequestedFor(urlMatching(INSTANCE_SHARE_PATH))
+            .withHeader(XOkapiHeaders.TENANT, equalTo(TENANT_ID))
+            .withHeader(XOkapiHeaders.TOKEN, equalTo(TOKEN))
+            .withHeader(XOkapiHeaders.URL, WireMock.equalTo(WIRE_MOCK.baseUrl())));
+          assertTrue(ar.succeeded());
+          assertEquals(SharingStatus.COMPLETE, ar.result().getStatus());
+        });
+        testContext.completeNow();
       });
-      testContext.completeNow();
-    });
   }
 
   @Test
@@ -185,7 +185,7 @@ class ConsortiumServiceImplTest extends BaseWireMockTest {
   }
 
   private void verifyShareInstanceCall() {
-    verify(postRequestedFor(urlMatching(INSTANCE_SHARE_PATH))
+    WIRE_MOCK.verify(postRequestedFor(urlMatching(INSTANCE_SHARE_PATH))
       .withHeader(XOkapiHeaders.TENANT, equalTo(CENTRAL_TENANT_ID))
       .withHeader(XOkapiHeaders.TOKEN, equalTo(TOKEN))
       .withHeader(XOkapiHeaders.URL, WireMock.equalTo(WIRE_MOCK.baseUrl())));
