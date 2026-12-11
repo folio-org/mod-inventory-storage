@@ -22,6 +22,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,7 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
   private static final String CODE_1 = "10000000-0000-4000-8000-000000000001";
   private static final String CODE_2 = "10000000-0000-4000-8000-000000000002";
   private static final String CODE_3 = "10000000-0000-4000-8000-000000000003";
+  private static final String FINISHED_AT = "2026-01-02T03:04:05Z";
 
   private final PostgresClient pg = postgresClient(getContext(), okapiHeaders());
   private final String schema = pg.getSchemaName();
@@ -125,6 +127,37 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
     assertThat(second.getId(), is(first.getId()));
     assertThat(third.getId(), is(first.getId()));
     assertThat(jobCount(), is(jobsBefore));
+  }
+
+  @Test
+  public void postOnCompletedWithMissingJobRecordReturnsJobFromState() {
+    var jobId = UUID.randomUUID().toString();
+    sql("INSERT INTO %s.async_background_migration_state (name, status, job_id, processed_count, finished_at) "
+      + "VALUES ('" + NAME + "', 'COMPLETED', '" + jobId + "', 7, '" + FINISHED_AT + "')");
+    insertInstance(1, "[\"" + CODE_1 + "\"]");
+    final var jobsBefore = jobCount();
+    var returned = submit(runner(), request(false, false));
+    assertThat(returned.getId(), is(jobId));
+    assertThat(returned.getJobStatus(), is(COMPLETED));
+    assertThat(returned.getFinishedDate(), is(Date.from(Instant.parse(FINISHED_AT))));
+    assertThat(returned.getProcessed().getFirst().getCount(), is(7));
+    assertThat(jobCount(), is(jobsBefore));
+    assertThat(joinCount(), is(0L));
+  }
+
+  @Test
+  public void postOnCompletedCompletesStaleJobRecord() {
+    var stale = job();
+    get(new AsyncMigrationJobRepository(getContext(), okapiHeaders()).save(stale.getId(), stale));
+    sql("INSERT INTO %s.async_background_migration_state (name, status, job_id, processed_count, finished_at) "
+      + "VALUES ('" + NAME + "', 'COMPLETED', '" + stale.getId() + "', 7, '" + FINISHED_AT + "')");
+    var returned = submit(runner(), request(false, false));
+    assertThat(returned.getId(), is(stale.getId()));
+    var stored = asyncMigration.getMigrationJob(stale.getId());
+    assertThat(stored.getJobStatus(), is(COMPLETED));
+    assertThat(stored.getFinishedDate(), is(Date.from(Instant.parse(FINISHED_AT))));
+    assertThat(stored.getProcessed().getFirst().getCount(), is(7));
+    assertThat(stateString("status"), is("COMPLETED"));
   }
 
   @Test
