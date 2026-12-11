@@ -16,20 +16,20 @@ import org.folio.rest.persist.Conn;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class ItemOrderMigrationJobRunnerTest {
+class ItemDataMigrationJobRunnerTest {
 
-  private ItemOrderMigrationJobRunner jobRunner;
+  private ItemDataMigrationJobRunner jobRunner;
   private Conn mockConnection;
 
   @BeforeEach
   void setUp() {
-    jobRunner = new ItemOrderMigrationJobRunner();
+    jobRunner = new ItemDataMigrationJobRunner();
     mockConnection = mock(Conn.class);
   }
 
   @Test
   void testGetMigrationName() {
-    assertEquals("itemOrderMigration", jobRunner.getMigrationName());
+    assertEquals("itemDataMigration", jobRunner.getMigrationName());
   }
 
   @Test
