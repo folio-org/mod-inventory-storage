@@ -172,8 +172,8 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
       return false;
     }
     if (!(value instanceof JsonArray codes)) {
-      log.debug("Item {}: field {} replaced with [], removed value: {}", item.getString("id"),
-        STATISTICAL_CODE_IDS_FIELD, value);
+      log.debug("Item {}: field {} replaced with [], removed value: {}", () -> item.getString("id"),
+        () -> STATISTICAL_CODE_IDS_FIELD, () -> value);
       item.put(STATISTICAL_CODE_IDS_FIELD, new JsonArray());
       return true;
     }
@@ -182,8 +182,8 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
     if (removed.isEmpty()) {
       return false;
     }
-    log.debug("Item {}: field {}, removed values: {}", item.getString("id"), STATISTICAL_CODE_IDS_FIELD,
-      removed.encode());
+    log.debug("Item {}: field {}, removed values: {}", () -> item.getString("id"),
+      () -> STATISTICAL_CODE_IDS_FIELD, removed::encode);
     item.put(STATISTICAL_CODE_IDS_FIELD, result);
     return true;
   }
@@ -223,7 +223,7 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
     if (value == null || value instanceof String str && validIds.contains(str)) {
       return false;
     }
-    log.debug("Item {}: field {}, removed value: {}", owner.getString("id"), field, value);
+    log.debug("Item {}: field {}, removed value: {}", () -> owner.getString("id"), () -> field, () -> value);
     holder.remove(field);
     return true;
   }
