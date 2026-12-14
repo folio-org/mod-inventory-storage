@@ -245,6 +245,24 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
   }
 
   @Test
+  public void nullStatisticalCodeIdsAreSkippedByTrigger() {
+    insertInstance(1, "null");
+    assertThat(joinCount(), is(0L));
+
+    // the holdings trigger updates complete_updated_date of the instance and fires the instance trigger
+    var holdingsId = UUID.randomUUID();
+    sql("INSERT INTO %s.holdings_record (id, jsonb, instanceid) VALUES ('" + holdingsId + "', "
+      + "'{\"id\":\"" + holdingsId + "\",\"instanceId\":\"" + instanceId(1) + "\"}'::jsonb, '"
+      + instanceId(1) + "')");
+    sql("DELETE FROM %s.holdings_record WHERE id = '" + holdingsId + "'");
+
+    updateCodes(1, "[\"" + CODE_1 + "\", \"" + CODE_2 + "\"]");
+    assertThat(joinCount(), is(2L));
+    updateCodes(1, "null");
+    assertThat(joinCount(), is(0L));
+  }
+
+  @Test
   public void restartResetsCounters() {
     insertInstance(1, "[\"" + CODE_1 + "\"]");
     insertInstance(2, "[\"" + CODE_1 + "\"]");
@@ -330,6 +348,11 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
     var id = instanceId(n);
     sql("INSERT INTO %s.instance (id, jsonb) VALUES ('" + id + "', "
       + "'{\"id\":\"" + id + "\",\"title\":\"t" + n + "\",\"statisticalCodeIds\":" + codesJson + "}'::jsonb)");
+  }
+
+  private void updateCodes(int n, String codesJson) {
+    sql("UPDATE %s.instance SET jsonb = jsonb_set(jsonb, '{statisticalCodeIds}', '" + codesJson
+      + "'::jsonb) WHERE id = '" + instanceId(n) + "'");
   }
 
   private void awaitJobCompleted(AsyncMigrationJob job) {

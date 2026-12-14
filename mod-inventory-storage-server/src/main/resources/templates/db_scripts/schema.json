@@ -1380,6 +1380,11 @@
     },
     {
       "run": "after",
+      "snippetPath": "statistical-code/skip-null-codes-in-instance-trigger.sql",
+      "fromModuleVersion": "30.0.11"
+    },
+    {
+      "run": "after",
       "snippetPath": "background-migration/createBackgroundMigrationStateTable.sql",
       "fromModuleVersion": "31.0.1"
     }

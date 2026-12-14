@@ -167,10 +167,11 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
   }
 
   static boolean fixStatisticalCodeIds(JsonObject item, Set<String> validIds) {
-    var value = item.getValue(STATISTICAL_CODE_IDS_FIELD);
-    if (value == null) {
+    if (!item.containsKey(STATISTICAL_CODE_IDS_FIELD)) {
       return false;
     }
+    var value = item.getValue(STATISTICAL_CODE_IDS_FIELD);
+    // JSON null is replaced as well, trg_update_item_statistical_code fails on any value that is not an array
     if (!(value instanceof JsonArray codes)) {
       log.debug("Item {}: field {} replaced with [], removed value: {}", () -> item.getString("id"),
         () -> STATISTICAL_CODE_IDS_FIELD, () -> value);

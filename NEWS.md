@@ -7,6 +7,9 @@
 * Add background migration `holdingsStatisticalCodes` that populates `holdings_record_statistical_code` from `statisticalCodeIds` in chunks with a resumable state table, auto-started on tenant upgrade, and add `HOLDINGS` to `affectedEntities` ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
 * Rename `itemOrderMigration` to `itemDataMigration` and extend it to remove invalid `statisticalCodeIds` and call number type IDs from items and populate `item_statistical_code`; `itemOrderMigration` no longer appears in `GET /inventory-storage/migrations` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
 
+### Bug fixes
+* Skip `statisticalCodeIds` that is not an array (e.g. JSON null) in the instance statistical code trigger so that updates of the instance, its holdings and items do not fail ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+
 ---
 
 ## v30.0.10 2026-11-06

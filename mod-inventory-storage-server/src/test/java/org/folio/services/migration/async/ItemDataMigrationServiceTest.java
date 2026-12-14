@@ -229,9 +229,12 @@ public class ItemDataMigrationServiceTest {
   @Test
   public void testStatisticalCodeIdsNullMissingAndNonArray() {
     var nullItem = new JsonObject().putNull("statisticalCodeIds");
-    assertFalse(ItemDataMigrationService.fixStatisticalCodeIds(nullItem, Set.of()));
-    assertTrue(nullItem.containsKey("statisticalCodeIds"));
-    assertFalse(ItemDataMigrationService.fixStatisticalCodeIds(new JsonObject(), Set.of()));
+    assertTrue(ItemDataMigrationService.fixStatisticalCodeIds(nullItem, Set.of()));
+    assertEquals(new JsonArray(), nullItem.getJsonArray("statisticalCodeIds"));
+
+    var missing = new JsonObject();
+    assertFalse(ItemDataMigrationService.fixStatisticalCodeIds(missing, Set.of()));
+    assertFalse(missing.containsKey("statisticalCodeIds"));
 
     var scalar = new JsonObject().put("statisticalCodeIds", "abc");
     assertTrue(ItemDataMigrationService.fixStatisticalCodeIds(scalar, Set.of()));

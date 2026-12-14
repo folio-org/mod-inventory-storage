@@ -121,6 +121,24 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
       data.itemB() + ":" + data.validCode()));
   }
 
+  @Test
+  public void canMigrateItemsWithNullStatisticalCodeIdsInItemAndInstance() {
+    var schema = TENANT_ID + "_mod_inventory_storage";
+    var holdingsRecordId = createInstanceAndHolding(MAIN_LIBRARY_LOCATION_ID);
+    var itemId = createItem(holdingsRecordId, "null-codes-barcode");
+    writeCorruptedItems(schema, itemJson(itemId).putNull("statisticalCodeIds"));
+    writeNullStatisticalCodeIdsToInstance(schema, holdingsRecordId);
+
+    var migrationJob = asyncMigration.postMigrationJob(new AsyncMigrationJobRequest()
+      .withMigrations(List.of(ITEM_DATA_MIGRATION.getValue())));
+    await().atMost(25, SECONDS).until(() -> asyncMigration.getMigrationJob(migrationJob.getId())
+      .getJobStatus() == AsyncMigrationJob.JobStatus.COMPLETED);
+
+    var item = dbItem(getPostgresClient(), schema, itemId);
+    assertThat(item.getInteger("order"), is(1));
+    assertThat(item.getJsonArray("statisticalCodeIds"), is(new JsonArray()));
+  }
+
   private List<String> statisticalCodeLinks(PostgresClient pgClient, String schema) {
     var pairs = new ArrayList<String>();
     runSql(pgClient, "SELECT item_id::text, statistical_code_id::text FROM " + schema + ".item_statistical_code")
@@ -267,6 +285,19 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
       runSql(pgClient, "DELETE FROM " + schema + ".item_statistical_code");
     } finally {
       runSql(pgClient, "ALTER TABLE " + schema + ".item ENABLE TRIGGER USER");
+    }
+  }
+
+  private void writeNullStatisticalCodeIdsToInstance(String schema, UUID holdingsRecordId) {
+    // admin client: ALTER TABLE ... DISABLE TRIGGER requires the table owner or a superuser
+    var pgClient = PostgresClient.getInstance(getVertx());
+    runSql(pgClient, "ALTER TABLE " + schema + ".instance DISABLE TRIGGER USER");
+    try {
+      runSql(pgClient, "UPDATE " + schema + ".instance "
+        + "SET jsonb = jsonb || '{\"statisticalCodeIds\": null}'::jsonb "
+        + "WHERE id = (SELECT instanceid FROM " + schema + ".holdings_record WHERE id = '" + holdingsRecordId + "')");
+    } finally {
+      runSql(pgClient, "ALTER TABLE " + schema + ".instance ENABLE TRIGGER USER");
     }
   }
 
