@@ -263,6 +263,18 @@ public class InstanceStatisticalCodesMigrationTest extends TestBaseWithInventory
   }
 
   @Test
+  public void duplicateStatisticalCodeIdsAreSkippedByTrigger() {
+    var code = "a0000000-0000-4000-8000-00000000000a";
+    sql("INSERT INTO %s.statistical_code (id, jsonb) VALUES ('" + code + "', "
+      + "'{\"id\":\"" + code + "\",\"code\":\"migtestA\",\"name\":\"migtestA\"}'::jsonb)");
+    var codes = "[\"" + code + "\", \"" + CODE_1 + "\", \"" + code + "\", \"" + code.toUpperCase() + "\"]";
+    insertInstance(1, codes);
+    assertThat(joinCount(), is(2L));
+    updateCodes(1, codes);
+    assertThat(joinCount(), is(2L));
+  }
+
+  @Test
   public void restartResetsCounters() {
     insertInstance(1, "[\"" + CODE_1 + "\"]");
     insertInstance(2, "[\"" + CODE_1 + "\"]");
