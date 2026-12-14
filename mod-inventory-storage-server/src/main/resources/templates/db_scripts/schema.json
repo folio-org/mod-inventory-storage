@@ -1386,7 +1386,7 @@
     {
       "run": "after",
       "snippetPath": "background-migration/createBackgroundMigrationStateTable.sql",
-      "fromModuleVersion": "31.0.1"
+      "fromModuleVersion": "30.0.11"
     }
   ]
 }
