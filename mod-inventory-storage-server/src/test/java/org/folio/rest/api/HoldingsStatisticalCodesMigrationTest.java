@@ -115,6 +115,25 @@ public class HoldingsStatisticalCodesMigrationTest extends TestBaseWithInventory
   }
 
   @Test
+  public void nullStatisticalCodeIdsAreSkippedByTrigger() {
+    insertHoldings(1, "null");
+    assertThat(joinCount(), is(0L));
+    updateCodes(1, "[\"" + CODE_1 + "\", \"" + CODE_2 + "\"]");
+    assertThat(joinCount(), is(2L));
+    updateCodes(1, "null");
+    assertThat(joinCount(), is(0L));
+  }
+
+  @Test
+  public void duplicateStatisticalCodeIdsAreSkippedByTrigger() {
+    var codes = "[\"" + CODE_1 + "\", \"" + CODE_2 + "\", \"" + CODE_1 + "\", \"" + CODE_1.toUpperCase() + "\"]";
+    insertHoldings(1, codes);
+    assertThat(joinCount(), is(2L));
+    updateCodes(1, codes);
+    assertThat(joinCount(), is(2L));
+  }
+
+  @Test
   public void jobReportsHoldingsAsAffectedEntity() {
     insertHoldings(1, "[\"" + CODE_1 + "\"]");
     var job = submit(runner(), request(false, false));
@@ -325,6 +344,11 @@ public class HoldingsStatisticalCodesMigrationTest extends TestBaseWithInventory
     sql("INSERT INTO %s.holdings_record (id, jsonb, instanceid) VALUES ('" + id + "', "
       + "'{\"id\":\"" + id + "\",\"instanceId\":\"" + PARENT_INSTANCE_ID + "\",\"statisticalCodeIds\":"
       + codesJson + "}'::jsonb, '" + PARENT_INSTANCE_ID + "')");
+  }
+
+  private void updateCodes(int n, String codesJson) {
+    sql("UPDATE %s.holdings_record SET jsonb = jsonb_set(jsonb, '{statisticalCodeIds}', '" + codesJson
+      + "'::jsonb) WHERE id = '" + holdingsId(n) + "'");
   }
 
   private void awaitJobCompleted(AsyncMigrationJob job) {

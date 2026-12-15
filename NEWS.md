@@ -9,6 +9,7 @@
 
 ### Bug fixes
 * Skip `statisticalCodeIds` that is not an array (e.g. JSON null) and duplicate codes in the instance statistical code trigger so that updates of the instance, its holdings and items do not fail ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Skip `statisticalCodeIds` that is not an array (e.g. JSON null) and duplicate codes in the holdings statistical code trigger so that updates of such holdings records do not fail ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
 
 ---
 
