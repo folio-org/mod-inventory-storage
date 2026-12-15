@@ -41,11 +41,13 @@ public class ReindexFileReadyEventPublisher {
 
   public Future<Void> publish(ReindexFileReadyEvent event) {
     var topic = REINDEX_FILE_READY.fullTopicName(event.getTenantId());
-    var producerRecord = new KafkaProducerRecordBuilder<String, Object>(event.getTenantId())
-      .key(event.getRangeId())
-      .value(event)
-      .topic(topic)
-      .propagateOkapiHeaders(okapiHeaders)
+    var producerRecord = ReindexJobIdHeader.propagate(
+        new KafkaProducerRecordBuilder<String, Object>(event.getTenantId())
+          .key(event.getRangeId())
+          .value(event)
+          .topic(topic)
+          .propagateOkapiHeaders(okapiHeaders),
+        okapiHeaders)
       .build();
 
     KafkaProducer<String, String> producer = producerManager.createShared(topic);
