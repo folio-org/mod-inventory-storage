@@ -1249,11 +1249,6 @@
       "fromModuleVersion": "29.1.0"
     },
     {
-      "run": "before",
-      "snippetPath": "item/cleanupCallNumberTypes.sql",
-      "fromModuleVersion": "29.1.0"
-    },
-    {
       "run": "after",
       "snippetPath": "populateIsShadowIfNotSetForExistingLocations.sql",
       "fromModuleVersion": "29.1.0"
