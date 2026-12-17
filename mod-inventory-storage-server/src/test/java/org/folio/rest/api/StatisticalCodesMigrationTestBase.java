@@ -12,10 +12,12 @@ import static org.folio.utility.RestUtility.TENANT_ID;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import io.vertx.core.json.JsonArray;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import java.util.ArrayList;
@@ -31,6 +33,7 @@ import org.folio.rest.jaxrs.model.AsyncMigrationJob;
 import org.folio.rest.jaxrs.model.AsyncMigrationJobCounts;
 import org.folio.rest.jaxrs.model.AsyncMigrationJobRequest;
 import org.folio.rest.persist.PostgresClient;
+import org.folio.services.migration.async.ReferenceIdsCache;
 import org.folio.services.migration.async.StatisticalCodesMigrationConfig;
 import org.folio.services.migration.async.StatisticalCodesMigrationService;
 import org.junit.After;
@@ -70,6 +73,7 @@ public abstract class StatisticalCodesMigrationTestBase extends TestBaseWithInve
 
   @Before
   public void setUp() {
+    ReferenceIdsCache.clear();
     cleanUp();
     setUpParents();
     sql("INSERT INTO %s.statistical_code (id, jsonb) VALUES ('" + CODE_1 + "', "
@@ -126,9 +130,30 @@ public abstract class StatisticalCodesMigrationTestBase extends TestBaseWithInve
     var job = runMigration(COMPLETED);
 
     assertThat(joinCount(), is(3L));
-    // the empty array is not published, JSON null is published and processed without rows
-    assertThat(count(job.getTotal()), is(4));
-    assertThat(count(job.getProcessed()), is(4));
+    // the empty array and JSON null are not published
+    assertThat(count(job.getTotal()), is(3));
+    assertThat(count(job.getProcessed()), is(3));
+    assertThat(codes(recordId(1)), is(new JsonArray().add(CODE_1)));
+    assertThat(codes(recordId(3)), is(new JsonArray().add(CODE_2.toUpperCase())));
+    assertThat(codes(recordId(5)), is(nullValue()));
+  }
+
+  @Test
+  public void invalidValuesAreRemovedFromJson() {
+    insertRecord(1, "[\"" + CODE_1 + "\"]");
+    insertRecord(2, "[\"" + CODE_2.toUpperCase() + "\", \"" + CODE_1 + "\"]");
+    setCodesWithoutTriggers(config().sourceTable(), recordId(1), "[\"" + CODE_1 + "\", \"not-a-uuid\", 5, null, \"\", "
+      + "\"" + CODE_3 + "\", \"" + CODE_1.toUpperCase() + "\", {\"id\": \"" + CODE_2 + "\"}]");
+    final var unchanged = rowVersion(recordId(2));
+    sql("DELETE FROM %s." + config().joinTable());
+
+    final var job = runMigration(COMPLETED);
+
+    assertThat(codes(recordId(1)), is(new JsonArray().add(CODE_1)));
+    assertThat(codes(recordId(2)), is(new JsonArray().add(CODE_2.toUpperCase()).add(CODE_1)));
+    assertThat("a valid record is not rewritten", rowVersion(recordId(2)), is(unchanged));
+    assertThat(joinCount(), is(3L));
+    assertThat(job.getFailed(), is(empty()));
   }
 
   @Test
@@ -226,6 +251,39 @@ public abstract class StatisticalCodesMigrationTestBase extends TestBaseWithInve
     await().atMost(30, SECONDS)
       .until(() -> asyncMigration.getMigrationJob(job.getId()).getJobStatus() == expectedStatus);
     return asyncMigration.getMigrationJob(job.getId());
+  }
+
+  /**
+   * Writes statisticalCodeIds with the user triggers disabled, so values that the triggers reject can be stored.
+   */
+  protected void setCodesWithoutTriggers(String table, String id, String codesJson) {
+    // admin client: ALTER TABLE ... DISABLE TRIGGER requires the table owner or a superuser
+    var admin = PostgresClient.getInstance(getVertx());
+    get(admin.execute("ALTER TABLE " + schema + "." + table + " DISABLE TRIGGER USER"));
+    try {
+      get(admin.execute("UPDATE " + schema + "." + table + " SET jsonb = jsonb_set(jsonb, '{statisticalCodeIds}', '"
+        + codesJson + "'::jsonb) WHERE id = '" + id + "'"));
+    } finally {
+      get(admin.execute("ALTER TABLE " + schema + "." + table + " ENABLE TRIGGER USER"));
+    }
+  }
+
+  protected JsonArray codes(String id) {
+    return codes(config().sourceTable(), id);
+  }
+
+  protected JsonArray codes(String table, String id) {
+    var value = sql("SELECT jsonb->'statisticalCodeIds' AS codes FROM %s." + table + " WHERE id = '" + id + "'")
+      .iterator().next().getValue("codes");
+    return value instanceof JsonArray array ? array : null;
+  }
+
+  /**
+   * Row version of the record; changes on every update.
+   */
+  private String rowVersion(String id) {
+    return sql("SELECT xmin::text AS x FROM %s." + config().sourceTable() + " WHERE id = '" + id + "'")
+      .iterator().next().getString("x");
   }
 
   protected void updateCodes(int n, String codesJson) {

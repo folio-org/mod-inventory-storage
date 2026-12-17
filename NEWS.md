@@ -3,8 +3,9 @@
 * Provides `async-migration 1.1`
 
 ### Features
-* Add async migration `instanceStatisticalCodes` that populates `instance_statistical_code` from `statisticalCodeIds` ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
-* Add async migration `holdingsStatisticalCodes` that populates `holdings_record_statistical_code` from `statisticalCodeIds`, and add `HOLDINGS` to `affectedEntities` ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
+* Add async migration `instanceStatisticalCodes` that removes invalid values from `statisticalCodeIds` of instances and populates `instance_statistical_code` ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Add async migration `holdingsStatisticalCodes` that removes invalid values from `statisticalCodeIds` of holdings records and populates `holdings_record_statistical_code`, and add `HOLDINGS` to `affectedEntities` ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
+* `holdingsStatisticalCodes` and `itemDataMigration` remove invalid `statisticalCodeIds` from the parent instance when its trigger fails, so the statistical code cleanup scripts are no longer needed before the upgrade ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
 * Rename `itemOrderMigration` to `itemDataMigration` and extend it to remove invalid `statisticalCodeIds` and call number type IDs from items and populate `item_statistical_code`; `itemOrderMigration` no longer appears in `GET /inventory-storage/migrations` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
 * Remove the upgrade script `cleanupCallNumberTypes.sql`: invalid call number type IDs are removed by `itemDataMigration` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
 * Start `instanceStatisticalCodes`, `holdingsStatisticalCodes` and `itemDataMigration` automatically, one job per migration, on the upgrade from a version below 30.0.0; on module start, a migration whose publishing was interrupted is started again by a new job, up to `ASYNC_MIGRATION_AUTO_START_MAX_ATTEMPTS` automatic jobs ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))

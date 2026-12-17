@@ -180,10 +180,10 @@ public class AsyncMigrationStartupCheck {
 
   private Future<Void> restart(Conn conn, String schemaName, String migrationName, AsyncMigrationJob interruptedJob,
                                int attempts, List<AsyncMigrationJob> jobsToStart) {
-    if (attempts >= settings.autoStartMaxAttempts()) {
+    var maxAttempts = settings.autoStartMaxAttempts();
+    if (attempts >= maxAttempts) {
       log.error("restart:: The migration is not started again, the limit of {} automatic starts is reached;"
-          + " start it with POST /inventory-storage/migrations/jobs [migration={}]",
-        settings.autoStartMaxAttempts(), migrationName);
+          + " start it with POST /inventory-storage/migrations/jobs [migration={}]", maxAttempts, migrationName);
       return Future.succeededFuture();
     }
     var newJob = buildInitialJob(List.of(migrationName), true);

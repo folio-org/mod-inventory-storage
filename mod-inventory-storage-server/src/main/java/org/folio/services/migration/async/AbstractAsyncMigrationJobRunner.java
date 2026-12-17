@@ -27,6 +27,8 @@ public abstract class AbstractAsyncMigrationJobRunner implements AsyncMigrationJ
   public static final String ASYNC_MIGRATION_JOB_ID_HEADER = "async-migration-job-id";
   public static final String ASYNC_MIGRATION_JOB_NAME = "async-migration-job-name";
   private static final String REPEATABLE_READ_SQL = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ";
+  // a bitmap scan over many rows becomes lossy with the default work_mem and re-reads (and detoasts) rows
+  private static final String WORK_MEM_SQL = "SET LOCAL work_mem = '64MB'";
   private final Logger log = LogManager.getLogger(getClass());
 
   @Override
@@ -69,10 +71,12 @@ public abstract class AbstractAsyncMigrationJobRunner implements AsyncMigrationJ
   }
 
   /**
-   * Switches the transaction to REPEATABLE READ, takes the publishing lock of the migration and counts the records.
+   * Switches the transaction to REPEATABLE READ with a larger work_mem, takes the publishing lock of the migration
+   * and counts the records.
    */
   private Future<Long> lockAndCount(Conn conn, String schemaName, String migrationName) {
     return conn.execute(REPEATABLE_READ_SQL)
+      .compose(notUsed -> conn.execute(WORK_MEM_SQL))
       .compose(notUsed -> AsyncMigrationLocks.tryLock(conn,
         AsyncMigrationLocks.publishingKey(schemaName, migrationName)))
       .compose(locked -> Boolean.TRUE.equals(locked)

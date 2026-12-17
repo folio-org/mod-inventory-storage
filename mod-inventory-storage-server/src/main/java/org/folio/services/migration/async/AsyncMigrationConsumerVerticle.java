@@ -112,8 +112,9 @@ public class AsyncMigrationConsumerVerticle extends AbstractVerticle {
       .compose(notUsed -> consumer.commit())
       .map(0L)
       .recover(error -> {
+        var count = records.size();
         log.error("processAndCommit:: Unable to process {} async migration messages, they will be consumed again",
-          records.size(), error);
+          count, error);
         return seekBack(firstOffsets).map(ERROR_PAUSE_MS);
       });
   }

@@ -69,8 +69,9 @@ public final class AsyncMigrationRecordProcessor {
       var jobId = header(consumerRecord, ASYNC_MIGRATION_JOB_ID_HEADER);
       var migrationName = header(consumerRecord, ASYNC_MIGRATION_JOB_NAME);
       if (tenantId.isEmpty() || jobId.isEmpty() || migrationName.isEmpty() || consumerRecord.key() == null) {
+        var offset = consumerRecord.offset();
         log.warn("groupRecords:: Skipping a message without tenant, job id, migration name or key [offset={}]",
-          consumerRecord.offset());
+          offset);
         continue;
       }
       result.computeIfAbsent(new JobKey(tenantId.get(), jobId.get(), migrationName.get()),
@@ -80,18 +81,17 @@ public final class AsyncMigrationRecordProcessor {
   }
 
   private Future<Void> processGroup(JobKey key, Set<String> ids) {
+    var count = ids.size();
     return getJobStatus(key)
       .compose(status -> {
         if (status == null || !AsyncMigrationJobService.ACTIVE_STATUSES.contains(status)) {
-          log.debug("processGroup:: Dropping {} messages of an inactive job [tenant={}, jobId={}, status={}]",
-            ids.size(), key.tenantId(), key.jobId(), status);
+          log.debug("processGroup:: Dropping {} messages of an inactive job [{}, status={}]", count, key, status);
           return Future.succeededFuture();
         }
         var headers = headers(key.tenantId());
         var service = migrationService(key.migrationName(), headers);
         if (service == null) {
-          log.warn("processGroup:: Unknown migration, dropping {} messages [tenant={}, jobId={}, migration={}]",
-            ids.size(), key.tenantId(), key.jobId(), key.migrationName());
+          log.warn("processGroup:: Unknown migration, dropping {} messages [{}]", count, key);
           return Future.succeededFuture();
         }
         return service.runMigrationForIds(ids)
@@ -101,8 +101,7 @@ public final class AsyncMigrationRecordProcessor {
 
   private Future<Void> logResult(JobKey key, Map<String, String> headers, MigrationBatchResult result) {
     result.failures().forEach((id, error) ->
-      log.error("logResult:: Unable to migrate record [recordId={}, tenant={}, jobId={}, migration={}]",
-        id, key.tenantId(), key.jobId(), key.migrationName(), error));
+      log.error("logResult:: Unable to migrate record [recordId={}, {}]", id, key, error));
     return new AsyncMigrationJobService(vertxContext, headers)
       .logJobProcessed(key.migrationName(), key.jobId(), result.processed(), result.failed())
       .onSuccess(job -> jobStatusCache.put(key.withoutMigration(), job.getJobStatus()))
@@ -157,6 +156,11 @@ public final class AsyncMigrationRecordProcessor {
   record JobKey(String tenantId, String jobId, String migrationName) {
     JobKey withoutMigration() {
       return new JobKey(tenantId, jobId, null);
+    }
+
+    @Override
+    public String toString() {
+      return "tenant=" + tenantId + ", jobId=" + jobId + ", migration=" + migrationName;
     }
   }
 }

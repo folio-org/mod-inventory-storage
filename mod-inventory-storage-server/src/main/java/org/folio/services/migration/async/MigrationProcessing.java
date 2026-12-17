@@ -41,8 +41,12 @@ public final class MigrationProcessing {
     var next = new AtomicInteger();
     var processed = new AtomicInteger();
     var failures = new ConcurrentHashMap<String, Throwable>();
+    if (queue.isEmpty()) {
+      return Future.succeededFuture(new MigrationBatchResult(0, Map.of()));
+    }
     var workers = new ArrayList<Future<Void>>();
-    for (int i = 0; i < Math.min(Math.max(concurrency, 1), queue.size()); i++) {
+    var workerCount = Math.clamp(concurrency, 1, queue.size());
+    for (int i = 0; i < workerCount; i++) {
       workers.add(worker(queue, next, processed, failures, processor));
     }
     return Future.join(workers)

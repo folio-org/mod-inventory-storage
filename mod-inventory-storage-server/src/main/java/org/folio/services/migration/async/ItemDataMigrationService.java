@@ -3,6 +3,8 @@ package org.folio.services.migration.async;
 import static org.apache.logging.log4j.LogManager.getLogger;
 import static org.folio.rest.impl.ItemStorageApi.ITEM_TABLE;
 import static org.folio.services.migration.MigrationName.ITEM_DATA_MIGRATION;
+import static org.folio.services.migration.async.ReferenceIdsCache.CALL_NUMBER_TYPE_TABLE;
+import static org.folio.services.migration.async.ReferenceIdsCache.STATISTICAL_CODE_TABLE;
 
 import io.vertx.core.Context;
 import io.vertx.core.Future;
@@ -17,11 +19,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import org.apache.logging.log4j.Logger;
 import org.folio.persist.ItemRepository;
 import org.folio.rest.persist.Conn;
 import org.folio.rest.persist.PgUtil;
 import org.folio.rest.persist.PostgresClient;
+import org.folio.services.migration.async.ReferenceIdsCache.ReferenceIds;
 
 public class ItemDataMigrationService extends AsyncBaseMigrationService {
 
@@ -42,22 +46,31 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
   private static final String ITEM_CALL_NUMBER_TYPE_FIELD = "itemLevelCallNumberTypeId";
   private static final String EFFECTIVE_CALL_NUMBER_FIELD = "effectiveCallNumberComponents";
   private static final String TYPE_ID_FIELD = "typeId";
-  private static final String ID_QUERY = "SELECT id FROM %s";
-  private static final String STATISTICAL_CODE_TABLE = "statistical_code";
-  private static final String CALL_NUMBER_TYPE_TABLE = "call_number_type";
 
   protected final PostgresClient postgresClient;
   protected final ItemRepository itemRepository;
   private final Vertx vertx;
   private final int concurrency;
+  private final Function<String, Future<ReferenceIds>> referenceIds;
 
   public ItemDataMigrationService(PostgresClient postgresClient, ItemRepository itemRepository, Vertx vertx,
                                   int concurrency) {
+    this(postgresClient, itemRepository, vertx, concurrency, table -> ReferenceIdsCache.get(postgresClient, table));
+  }
+
+  /**
+   * Creates the service.
+   *
+   * @param referenceIds returns the ids of a reference table (statistical_code, call_number_type)
+   */
+  public ItemDataMigrationService(PostgresClient postgresClient, ItemRepository itemRepository, Vertx vertx,
+                                  int concurrency, Function<String, Future<ReferenceIds>> referenceIds) {
     super(FROM_VERSION, postgresClient);
     this.postgresClient = postgresClient;
     this.itemRepository = itemRepository;
     this.vertx = vertx;
     this.concurrency = concurrency;
+    this.referenceIds = referenceIds;
   }
 
   public ItemDataMigrationService(Context context, Map<String, String> headers, int concurrency) {
@@ -71,7 +84,10 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
    */
   @Override
   public Future<MigrationBatchResult> runMigrationForIds(Set<String> ids) {
-    return MigrationProcessing.processEach(ids, concurrency, this::processItemsForHoldings);
+    return referenceIds.apply(STATISTICAL_CODE_TABLE)
+      .compose(statisticalCodes -> referenceIds.apply(CALL_NUMBER_TYPE_TABLE)
+        .compose(callNumberTypes -> MigrationProcessing.processEach(ids, concurrency,
+          holdingsId -> processItemsForHoldings(holdingsId, statisticalCodes, callNumberTypes))));
   }
 
   @Override
@@ -89,33 +105,28 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
     throw new UnsupportedOperationException("This method is not supported in ItemDataMigrationService");
   }
 
-  private Future<Void> processItemsForHoldings(String holdingsId) {
-    return MigrationProcessing.withRetry(vertx, getMigrationName() + " items for holdings ID " + holdingsId,
-      () -> runInTransaction(holdingsId));
+  /**
+   * An item update also updates the parent instance; if the instance trigger fails on the instance's
+   * statisticalCodeIds, the instance is cleaned and the holdings record is processed once more.
+   */
+  private Future<Void> processItemsForHoldings(String holdingsId, ReferenceIds statisticalCodes,
+                                               ReferenceIds callNumberTypes) {
+    return StatisticalCodeIdsCleanup.withParentInstanceCleanup(postgresClient, getMigrationName(), holdingsId,
+      statisticalCodes,
+      () -> MigrationProcessing.withRetry(vertx, getMigrationName() + " items for holdings ID " + holdingsId,
+        () -> runInTransaction(holdingsId, statisticalCodes.ids(), callNumberTypes.ids())));
   }
 
-  private Future<Void> runInTransaction(String holdingsId) {
+  private Future<Void> runInTransaction(String holdingsId, Set<String> statisticalCodeIds,
+                                        Set<String> callNumberTypeIds) {
     var sql = ITEM_QUERY.formatted(itemRepository.getFullTableName());
-    return postgresClient.withTrans(conn -> loadIds(conn, STATISTICAL_CODE_TABLE)
-        .compose(statisticalCodeIds -> loadIds(conn, CALL_NUMBER_TYPE_TABLE)
-          .compose(callNumberTypeIds -> conn.execute(sql, Tuple.of(holdingsId))
-            .map(rows -> mapAndUpdateItems(holdingsId, rows, statisticalCodeIds, callNumberTypeIds))))
+    return postgresClient.withTrans(conn -> conn.execute(sql, Tuple.of(holdingsId))
+        .map(rows -> mapAndUpdateItems(holdingsId, rows, statisticalCodeIds, callNumberTypeIds))
         .compose(items -> {
           log.debug("Migration: {} :: Updating items for holdings ID: {}", getMigrationName(), holdingsId);
           return conn.updateBatch(ITEM_TABLE, items);
         }))
       .mapEmpty();
-  }
-
-  private Future<Set<String>> loadIds(Conn conn, String table) {
-    return conn.execute(ID_QUERY.formatted(itemRepository.getFullTableName(table)))
-      .map(rows -> {
-        Set<String> ids = new HashSet<>();
-        for (Row row : rows) {
-          ids.add(row.getUUID("id").toString());
-        }
-        return ids;
-      });
   }
 
   private JsonArray mapAndUpdateItems(String holdingsId, RowSet<Row> rows, Set<String> statisticalCodeIds,
@@ -135,8 +146,9 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
       }
       items.add(item);
     }
+    var itemCount = items.size();
     log.info("Migration: {} :: Holdings ID: {}, items processed: {}, changed by statistical codes: {}, "
-        + "changed by call number: {}", getMigrationName(), holdingsId, items.size(), statisticalCodeChanges,
+        + "changed by call number: {}", getMigrationName(), holdingsId, itemCount, statisticalCodeChanges,
       callNumberChanges);
     return items;
   }

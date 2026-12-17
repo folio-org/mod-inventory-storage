@@ -1,44 +1,27 @@
 package org.folio.services.migration.async;
 
-import static java.lang.String.format;
-import static org.folio.services.migration.async.StatisticalCodesMigrationConfig.JOIN_REFERENCE_COLUMN;
-import static org.folio.services.migration.async.StatisticalCodesMigrationConfig.JSONB_FIELD;
-import static org.folio.services.migration.async.StatisticalCodesMigrationConfig.REFERENCE_TABLE;
-
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowStream;
-import io.vertx.sqlclient.Tuple;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import java.util.function.Supplier;
 import org.folio.rest.persist.Conn;
 import org.folio.rest.persist.PgUtil;
 import org.folio.rest.persist.PostgresClient;
+import org.folio.services.migration.async.ReferenceIdsCache.ReferenceIds;
 
 /**
- * Populates a statistical code join table for one source record per transaction.
- * The source record is locked with FOR SHARE and never updated; invalid, duplicate and existing codes are skipped.
+ * Migrates one source record per transaction: removes invalid statisticalCodeIds from its jsonb
+ * (see {@link StatisticalCodeIdsCleanup}) and populates the statistical code join table from the cleaned array.
+ * For a holdings record whose rewrite fails on the trigger of its instance, the instance is cleaned first.
  */
 public class StatisticalCodesMigrationService extends AsyncBaseMigrationService {
 
   private static final String FROM_VERSION = "29.1.0";
-
-  // The source row is locked with FOR SHARE, so a concurrent update of statisticalCodeIds (whose trigger deletes
-  // and re-inserts the join rows) waits for this statement and the statement never inserts rows from an old value.
-  private static final String INSERT_SQL = "WITH src AS ("
-    + " SELECT id, jsonb FROM %1$s.%2$s WHERE id = $1 FOR SHARE),"
-    + " codes AS ("
-    + " SELECT src.id AS owner_id, lower(code) AS code FROM src"
-    + " CROSS JOIN LATERAL jsonb_array_elements_text("
-    + " CASE WHEN jsonb_typeof(src.jsonb->'%3$s') = 'array' THEN src.jsonb->'%3$s' ELSE '[]'::jsonb END"
-    + " ) AS code)"
-    + " INSERT INTO %1$s.%4$s (%5$s, %6$s)"
-    + " SELECT DISTINCT codes.owner_id, ref.id FROM codes JOIN %1$s.%7$s ref ON ref.id::text = codes.code"
-    + " ON CONFLICT DO NOTHING";
 
   private final StatisticalCodesMigrationConfig config;
   private final PostgresClient postgresClient;
@@ -60,11 +43,6 @@ public class StatisticalCodesMigrationService extends AsyncBaseMigrationService 
   }
 
   @Override
-  public Future<MigrationBatchResult> runMigrationForIds(Set<String> ids) {
-    return MigrationProcessing.processEach(ids, concurrency, this::processRecord);
-  }
-
-  @Override
   public String getMigrationName() {
     return config.migrationName();
   }
@@ -79,13 +57,23 @@ public class StatisticalCodesMigrationService extends AsyncBaseMigrationService 
     throw new UnsupportedOperationException("This method is not supported in StatisticalCodesMigrationService");
   }
 
-  String insertSql() {
-    return format(INSERT_SQL, postgresClient.getSchemaName(), config.sourceTable(), JSONB_FIELD,
-      config.joinTable(), config.joinSourceColumn(), JOIN_REFERENCE_COLUMN, REFERENCE_TABLE);
+  @Override
+  public Future<MigrationBatchResult> runMigrationForIds(Set<String> ids) {
+    return ReferenceIdsCache.get(postgresClient, ReferenceIdsCache.STATISTICAL_CODE_TABLE)
+      .compose(codes -> MigrationProcessing.processEach(ids, concurrency, id -> processRecord(id, codes)));
   }
 
-  private Future<Void> processRecord(String id) {
-    return MigrationProcessing.withRetry(vertx, getMigrationName() + " record " + id,
-      () -> postgresClient.execute(insertSql(), Tuple.of(UUID.fromString(id))).mapEmpty());
+  private Future<Void> processRecord(String id, ReferenceIds codes) {
+    var sql = StatisticalCodeIdsCleanup.cleanAndPopulateSql(postgresClient.getSchemaName(), config);
+    Supplier<Future<Void>> migrateRecord = () -> MigrationProcessing.withRetry(vertx,
+      getMigrationName() + " record " + id,
+      () -> postgresClient.execute(sql, StatisticalCodeIdsCleanup.params(id, codes))
+        .onSuccess(rows -> StatisticalCodeIdsCleanup.logChange(getMigrationName(), config.sourceTable(), rows))
+        .mapEmpty());
+    if (!StatisticalCodeIdsCleanup.HOLDINGS_TABLE.equals(config.sourceTable())) {
+      return migrateRecord.get();
+    }
+    return StatisticalCodeIdsCleanup.withParentInstanceCleanup(postgresClient, getMigrationName(), id, codes,
+      migrateRecord);
   }
 }

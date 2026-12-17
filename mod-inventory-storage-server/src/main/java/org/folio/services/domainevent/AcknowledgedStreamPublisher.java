@@ -73,8 +73,10 @@ final class AcknowledgedStreamPublisher<R> {
   private void onSent(KafkaProducerRecord<String, String> producerRecord, AsyncResult<?> ar) {
     inFlight.decrementAndGet();
     if (ar.failed()) {
-      log.error("onSent:: Unable to send event [{}]", producerRecord.key(), ar.cause());
-      stop(ar.cause());
+      var key = producerRecord.key();
+      var cause = ar.cause();
+      log.error("onSent:: Unable to send event [{}]", key, cause);
+      stop(cause);
       return;
     }
     progressHandler.apply(acknowledged.incrementAndGet())

@@ -40,13 +40,17 @@ public class ItemDataMigrationServiceTest {
   private ItemRepository itemRepository;
   private ItemDataMigrationService migrationService;
   private Vertx vertx;
+  private Set<String> statisticalCodes = Set.of();
+  private Set<String> callNumberTypes = Set.of();
 
   @Before
   public void setUp() {
     postgresClient = mock(PostgresClient.class);
     itemRepository = mock(ItemRepository.class);
     vertx = Vertx.vertx();
-    migrationService = new ItemDataMigrationService(postgresClient, itemRepository, vertx, 2);
+    migrationService = new ItemDataMigrationService(postgresClient, itemRepository, vertx, 2,
+      table -> Future.succeededFuture(ReferenceIdsCache.ReferenceIds.of(
+        ReferenceIdsCache.STATISTICAL_CODE_TABLE.equals(table) ? statisticalCodes : callNumberTypes)));
   }
 
   @After
@@ -97,28 +101,13 @@ public class ItemDataMigrationServiceTest {
   }
 
   private Conn mockConn(String codeId, String typeId) {
-    var conn = mock(Conn.class);
-    var codeRows = idRows(codeId);
-    var typeRows = idRows(typeId);
+    final var conn = mock(Conn.class);
+    statisticalCodes = Set.of(codeId);
+    callNumberTypes = Set.of(typeId);
     when(itemRepository.getFullTableName()).thenReturn("tenant_mod.item");
-    when(itemRepository.getFullTableName("statistical_code")).thenReturn("tenant_mod.statistical_code");
-    when(itemRepository.getFullTableName("call_number_type")).thenReturn("tenant_mod.call_number_type");
     when(postgresClient.withTrans(any())).thenAnswer(invocation ->
       invocation.<Function<Conn, Future<Object>>>getArgument(0).apply(conn));
-    when(conn.execute(eq("SELECT id FROM tenant_mod.statistical_code")))
-      .thenReturn(Future.succeededFuture(codeRows));
-    when(conn.execute(eq("SELECT id FROM tenant_mod.call_number_type")))
-      .thenReturn(Future.succeededFuture(typeRows));
     return conn;
-  }
-
-  @SuppressWarnings("unchecked")
-  private static RowSet<Row> idRows(String id) {
-    var row = mock(Row.class);
-    when(row.getUUID("id")).thenReturn(UUID.fromString(id));
-    var rowSet = mock(RowSet.class);
-    when(rowSet.iterator()).thenAnswer(invocation -> rowIterator(List.of(row)));
-    return rowSet;
   }
 
   @SuppressWarnings("unchecked")
@@ -194,6 +183,53 @@ public class ItemDataMigrationServiceTest {
     assertTrue(future.succeeded());
     assertEquals(1, future.result().failed());
     assertEquals(1, calls.get());
+  }
+
+  @Test
+  public void testParentInstanceIsCleanedAfterInstanceTriggerError() {
+    var calls = new AtomicInteger();
+    when(postgresClient.getSchemaName()).thenReturn("tenant_mod");
+    when(postgresClient.withTrans(any())).thenAnswer(invocation -> calls.incrementAndGet() == 1
+      ? Future.failedFuture(instanceTriggerError())
+      : Future.succeededFuture());
+    var cleanupRows = emptyRows();
+    when(postgresClient.execute(anyString(), any(Tuple.class))).thenReturn(Future.succeededFuture(cleanupRows));
+
+    var result = migrationService.runMigrationForIds(Set.of(UUID.randomUUID().toString())).toCompletionStage()
+      .toCompletableFuture().join();
+
+    assertEquals(1, result.processed());
+    assertEquals(2, calls.get());
+    verify(postgresClient).execute(anyString(), any(Tuple.class));
+  }
+
+  @Test
+  public void testParentInstanceIsCleanedOnlyOnce() {
+    when(postgresClient.getSchemaName()).thenReturn("tenant_mod");
+    when(postgresClient.withTrans(any())).thenAnswer(invocation -> Future.failedFuture(instanceTriggerError()));
+    var cleanupRows = emptyRows();
+    when(postgresClient.execute(anyString(), any(Tuple.class))).thenReturn(Future.succeededFuture(cleanupRows));
+
+    var result = migrationService.runMigrationForIds(Set.of(UUID.randomUUID().toString())).toCompletionStage()
+      .toCompletableFuture().join();
+
+    assertEquals(1, result.failed());
+    verify(postgresClient, times(2)).withTrans(any());
+  }
+
+  private static PgException instanceTriggerError() {
+    // message, severity, code, detail, hint, position, internal position, internal query, where, file, line,
+    // routine, schema, table, column, data type, constraint
+    return new PgException("fk", "ERROR", "23503", "fk violation", null, null, null, null,
+      "PL/pgSQL function update_instance_statistical_code() line 13 at SQL statement", null, null, null, null,
+      "instance_statistical_code", null, null, "fk_statistical_code_id");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static RowSet<Row> emptyRows() {
+    var rowSet = mock(RowSet.class);
+    when(rowSet.iterator()).thenAnswer(invocation -> rowIterator(List.of()));
+    return rowSet;
   }
 
   @Test

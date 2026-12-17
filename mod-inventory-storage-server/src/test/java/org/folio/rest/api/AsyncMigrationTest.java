@@ -63,6 +63,7 @@ import org.folio.rest.support.builders.StatisticalCodeBuilder;
 import org.folio.rest.support.sql.TestRowStream;
 import org.folio.services.migration.MigrationName;
 import org.folio.services.migration.async.AsyncMigrationContext;
+import org.folio.services.migration.async.ReferenceIdsCache;
 import org.folio.services.migration.async.ShelvingOrderMigrationJobRunner;
 import org.junit.Before;
 import org.junit.Test;
@@ -76,6 +77,7 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
   @SneakyThrows
   @Before
   public void beforeEach() {
+    ReferenceIdsCache.clear();
     StorageTestSuite.deleteAll(itemsStorageUrl(""));
     StorageTestSuite.deleteAll(holdingsStorageUrl(""));
     StorageTestSuite.deleteAll(instancesStorageUrl(""));
@@ -138,6 +140,27 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
     var item = dbItem(getPostgresClient(), schema, itemId);
     assertThat(item.getInteger("order"), is(1));
     assertThat(item.getJsonArray("statisticalCodeIds"), is(new JsonArray()));
+  }
+
+  @Test
+  public void canMigrateItemsOfInstanceWithInvalidStatisticalCodes() {
+    var schema = TENANT_ID + "_mod_inventory_storage";
+    var holdingsRecordId = createInstanceAndHolding(MAIN_LIBRARY_LOCATION_ID);
+    var itemId = createItem(holdingsRecordId, "invalid-instance-codes-barcode");
+    // every item update also updates the instance, whose trigger fails on these values
+    writeInstanceStatisticalCodeIds(schema, holdingsRecordId,
+      "[\"not-a-uuid\", \"" + UUID.randomUUID() + "\"]");
+
+    var migrationJob = asyncMigration.postMigrationJob(new AsyncMigrationJobRequest()
+      .withMigrations(List.of(ITEM_DATA_MIGRATION.getValue())));
+    await().atMost(25, SECONDS).until(() -> asyncMigration.getMigrationJob(migrationJob.getId())
+      .getJobStatus() == AsyncMigrationJob.JobStatus.COMPLETED);
+
+    assertThat(dbItem(getPostgresClient(), schema, itemId).getInteger("order"), is(1));
+    var instanceCodes = runSql(getPostgresClient(), "SELECT jsonb->'statisticalCodeIds' AS codes FROM " + schema
+      + ".instance WHERE id = (SELECT instanceid FROM " + schema + ".holdings_record WHERE id = '"
+      + holdingsRecordId + "')").iterator().next().getValue("codes");
+    assertThat(instanceCodes, is(new JsonArray()));
   }
 
   private List<String> statisticalCodeLinks(PostgresClient pgClient, String schema) {
@@ -298,6 +321,19 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
       runSql(pgClient, "DELETE FROM " + schema + ".item_statistical_code");
     } finally {
       runSql(pgClient, "ALTER TABLE " + schema + ".item ENABLE TRIGGER USER");
+    }
+  }
+
+  private void writeInstanceStatisticalCodeIds(String schema, UUID holdingsRecordId, String codesJson) {
+    // admin client: ALTER TABLE ... DISABLE TRIGGER requires the table owner or a superuser
+    var pgClient = PostgresClient.getInstance(getVertx());
+    runSql(pgClient, "ALTER TABLE " + schema + ".instance DISABLE TRIGGER USER");
+    try {
+      runSql(pgClient, "UPDATE " + schema + ".instance "
+        + "SET jsonb = jsonb_set(jsonb, '{statisticalCodeIds}', '" + codesJson + "'::jsonb) "
+        + "WHERE id = (SELECT instanceid FROM " + schema + ".holdings_record WHERE id = '" + holdingsRecordId + "')");
+    } finally {
+      runSql(pgClient, "ALTER TABLE " + schema + ".instance ENABLE TRIGGER USER");
     }
   }
 
