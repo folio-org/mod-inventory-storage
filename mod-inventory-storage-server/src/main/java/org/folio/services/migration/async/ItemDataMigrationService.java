@@ -6,11 +6,9 @@ import static org.folio.services.migration.MigrationName.ITEM_DATA_MIGRATION;
 
 import io.vertx.core.Context;
 import io.vertx.core.Future;
-import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
-import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.RowStream;
@@ -47,32 +45,33 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
   private static final String ID_QUERY = "SELECT id FROM %s";
   private static final String STATISTICAL_CODE_TABLE = "statistical_code";
   private static final String CALL_NUMBER_TYPE_TABLE = "call_number_type";
-  private static final String DEADLOCK_SQL_STATE = "40P01";
-  private static final String SERIALIZATION_FAILURE_SQL_STATE = "40001";
-  private static final int MAX_RETRIES = 2;
-  private static final long RETRY_PAUSE_MS = 1000;
 
   protected final PostgresClient postgresClient;
   protected final ItemRepository itemRepository;
   private final Vertx vertx;
+  private final int concurrency;
 
-  public ItemDataMigrationService(PostgresClient postgresClient, ItemRepository itemRepository, Vertx vertx) {
+  public ItemDataMigrationService(PostgresClient postgresClient, ItemRepository itemRepository, Vertx vertx,
+                                  int concurrency) {
     super(FROM_VERSION, postgresClient);
     this.postgresClient = postgresClient;
     this.itemRepository = itemRepository;
     this.vertx = vertx;
+    this.concurrency = concurrency;
   }
 
-  public ItemDataMigrationService(Context context, Map<String, String> headers) {
-    this(PgUtil.postgresClient(context, headers), new ItemRepository(context, headers), context.owner());
+  public ItemDataMigrationService(Context context, Map<String, String> headers, int concurrency) {
+    this(PgUtil.postgresClient(context, headers), new ItemRepository(context, headers), context.owner(),
+      concurrency);
   }
 
+  /**
+   * Processes the items of every holdings record in its own transaction; a failed holdings record
+   * is reported in the result and does not stop the others.
+   */
   @Override
-  public Future<Void> runMigrationForIds(Set<String> ids) {
-    var futures = ids.stream()
-      .map(this::processItemsForHoldings)
-      .toList();
-    return Future.all(futures).mapEmpty();
+  public Future<MigrationBatchResult> runMigrationForIds(Set<String> ids) {
+    return MigrationProcessing.processEach(ids, concurrency, this::processItemsForHoldings);
   }
 
   @Override
@@ -91,22 +90,8 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
   }
 
   private Future<Void> processItemsForHoldings(String holdingsId) {
-    return processItemsForHoldings(holdingsId, 0);
-  }
-
-  private Future<Void> processItemsForHoldings(String holdingsId, int attempt) {
-    return runInTransaction(holdingsId)
-      .recover(error -> {
-        if (attempt >= MAX_RETRIES || !isRetryable(error)) {
-          return Future.failedFuture(error);
-        }
-        log.warn("Migration: {} :: Retrying items for holdings ID: {} after attempt {} due to: {}",
-          getMigrationName(), holdingsId, attempt + 1, error.getMessage());
-        Promise<Void> promise = Promise.promise();
-        vertx.setTimer(RETRY_PAUSE_MS, timerId ->
-          processItemsForHoldings(holdingsId, attempt + 1).onComplete(promise));
-        return promise.future();
-      });
+    return MigrationProcessing.withRetry(vertx, getMigrationName() + " items for holdings ID " + holdingsId,
+      () -> runInTransaction(holdingsId));
   }
 
   private Future<Void> runInTransaction(String holdingsId) {
@@ -131,16 +116,6 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
         }
         return ids;
       });
-  }
-
-  private static boolean isRetryable(Throwable error) {
-    for (Throwable t = error; t != null; t = t.getCause()) {
-      if (t instanceof PgException pgException) {
-        var state = pgException.getSqlState();
-        return DEADLOCK_SQL_STATE.equals(state) || SERIALIZATION_FAILURE_SQL_STATE.equals(state);
-      }
-    }
-    return false;
   }
 
   private JsonArray mapAndUpdateItems(String holdingsId, RowSet<Row> rows, Set<String> statisticalCodeIds,

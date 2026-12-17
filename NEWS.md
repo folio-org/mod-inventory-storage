@@ -3,10 +3,12 @@
 * Provides `async-migration 1.1`
 
 ### Features
-* Add background migration `instanceStatisticalCodes` that populates `instance_statistical_code` from `statisticalCodeIds` in chunks with a resumable state table, auto-started on tenant upgrade ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
-* Add background migration `holdingsStatisticalCodes` that populates `holdings_record_statistical_code` from `statisticalCodeIds` in chunks with a resumable state table, auto-started on tenant upgrade, and add `HOLDINGS` to `affectedEntities` ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
+* Add async migration `instanceStatisticalCodes` that populates `instance_statistical_code` from `statisticalCodeIds` ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Add async migration `holdingsStatisticalCodes` that populates `holdings_record_statistical_code` from `statisticalCodeIds`, and add `HOLDINGS` to `affectedEntities` ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
 * Rename `itemOrderMigration` to `itemDataMigration` and extend it to remove invalid `statisticalCodeIds` and call number type IDs from items and populate `item_statistical_code`; `itemOrderMigration` no longer appears in `GET /inventory-storage/migrations` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
-* Remove the upgrade script `cleanupCallNumberTypes.sql`: invalid call number type IDs are removed by `itemDataMigration`, which must be run manually after the upgrade from Sunflower ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
+* Remove the upgrade script `cleanupCallNumberTypes.sql`: invalid call number type IDs are removed by `itemDataMigration` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
+* Start `instanceStatisticalCodes`, `holdingsStatisticalCodes` and `itemDataMigration` automatically, one job per migration, on the upgrade from a version below 30.0.0; on module start, a migration whose publishing was interrupted is started again by a new job, up to `ASYNC_MIGRATION_AUTO_START_MAX_ATTEMPTS` automatic jobs ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Async migration jobs: add `total`, `failed` and `autoStarted` fields and the `Completed with errors` status; publish one record per message, count records acknowledged by Kafka, process every record in its own transaction, and process only messages of jobs that are `In progress` or `Ids published` ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
 
 ### Bug fixes
 * Skip `statisticalCodeIds` that is not an array (e.g. JSON null) and duplicate codes in the instance statistical code trigger so that updates of the instance, its holdings and items do not fail ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))

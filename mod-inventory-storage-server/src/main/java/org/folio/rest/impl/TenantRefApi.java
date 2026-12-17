@@ -32,6 +32,7 @@ import org.folio.utils.SampleDataIdRandomizer;
 
 public class TenantRefApi extends TenantAPI {
 
+  static final String AUTO_START_MIGRATIONS_BELOW_VERSION = "30.0.0";
   private static final String SAMPLE_LEAD = "sample-data";
   private static final String SAMPLE_KEY = "loadSample";
   private static final String REFERENCE_KEY = "loadReference";
@@ -119,15 +120,32 @@ public class TenantRefApi extends TenantAPI {
 
     return future.compose(result -> runJavaMigrations(attributes, vertxContext, headers)
         .map(result))
-      .onSuccess(result -> startBackgroundMigrations(vertxContext, headers));
+      .onSuccess(result -> startBackgroundMigrations(attributes, vertxContext, headers));
   }
 
-  private void startBackgroundMigrations(Context vertxContext, Map<String, String> headers) {
-    try {
-      new AsyncMigrationJobService(vertxContext, headers).autoStartStateTableMigrations();
-    } catch (Exception e) {
-      log.error("Unable to auto-start background migrations", e);
+  /**
+   * Starts the async migrations needed after the upgrade from Sunflower (a version below 30.0.0).
+   * A new install and later upgrades do not start them; they can be started with
+   * POST /inventory-storage/migrations/jobs. Errors are only logged.
+   */
+  private void startBackgroundMigrations(TenantAttributes attributes, Context vertxContext,
+                                         Map<String, String> headers) {
+    if (!shouldAutoStartMigrations(attributes)) {
+      return;
     }
+    try {
+      new AsyncMigrationJobService(vertxContext, headers).autoStartMigrations();
+    } catch (Exception e) {
+      log.error("Unable to auto-start async migrations", e);
+    }
+  }
+
+  /**
+   * Returns true for the upgrade from a version below 30.0.0 (Sunflower), false for a new install
+   * and for later upgrades.
+   */
+  static boolean shouldAutoStartMigrations(TenantAttributes attributes) {
+    return attributes.getModuleFrom() != null && isNew(attributes, AUTO_START_MIGRATIONS_BELOW_VERSION);
   }
 
   private Future<Integer> loadDataForVersion20(TenantAttributes attributes, Map<String, String> headers,

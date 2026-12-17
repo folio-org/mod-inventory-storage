@@ -46,7 +46,7 @@ public class ItemDataMigrationServiceTest {
     postgresClient = mock(PostgresClient.class);
     itemRepository = mock(ItemRepository.class);
     vertx = Vertx.vertx();
-    migrationService = new ItemDataMigrationService(postgresClient, itemRepository, vertx);
+    migrationService = new ItemDataMigrationService(postgresClient, itemRepository, vertx, 2);
   }
 
   @After
@@ -59,9 +59,11 @@ public class ItemDataMigrationServiceTest {
     Set<String> ids = Set.of("holdingsId1", "holdingsId2");
     when(postgresClient.withTrans(any())).thenReturn(Future.succeededFuture());
 
-    Future<Void> result = migrationService.runMigrationForIds(ids);
+    var result = migrationService.runMigrationForIds(ids);
 
     assertTrue(result.succeeded());
+    assertEquals(2, result.result().processed());
+    assertEquals(0, result.result().failed());
     verify(postgresClient, times(ids.size())).withTrans(any());
   }
 
@@ -82,6 +84,7 @@ public class ItemDataMigrationServiceTest {
     var result = migrationService.runMigrationForIds(Set.of("holdingsId1"));
 
     assertTrue(String.valueOf(result.cause()), result.succeeded());
+    assertEquals(1, result.result().processed());
     var captor = ArgumentCaptor.forClass(JsonArray.class);
     verify(conn).updateBatch(eq("item"), captor.capture());
     var updated = captor.getValue();
@@ -157,7 +160,8 @@ public class ItemDataMigrationServiceTest {
     var result = migrationService.runMigrationForIds(Set.of("holdingsId1")).toCompletionStage()
       .toCompletableFuture().join();
 
-    assertEquals(null, result);
+    assertEquals(1, result.processed());
+    assertEquals(0, result.failed());
     assertEquals(2, calls.get());
   }
 
@@ -169,10 +173,11 @@ public class ItemDataMigrationServiceTest {
       return Future.failedFuture(new PgException("serialization", "ERROR", "40001", "could not serialize"));
     });
 
-    var future = migrationService.runMigrationForIds(Set.of("holdingsId1"));
-    future.toCompletionStage().toCompletableFuture().handle((v, e) -> null).join();
+    var result = migrationService.runMigrationForIds(Set.of("holdingsId1")).toCompletionStage()
+      .toCompletableFuture().join();
 
-    assertTrue(future.failed());
+    assertEquals(0, result.processed());
+    assertEquals(Set.of("holdingsId1"), result.failures().keySet());
     assertEquals(3, calls.get());
   }
 
@@ -186,8 +191,24 @@ public class ItemDataMigrationServiceTest {
 
     var future = migrationService.runMigrationForIds(Set.of("holdingsId1"));
 
-    assertTrue(future.failed());
+    assertTrue(future.succeeded());
+    assertEquals(1, future.result().failed());
     assertEquals(1, calls.get());
+  }
+
+  @Test
+  public void testFailedHoldingsDoesNotStopOthers() {
+    when(postgresClient.withTrans(any()))
+      .thenReturn(Future.failedFuture(new PgException("fk", "ERROR", "23503", "fk violation")))
+      .thenReturn(Future.succeededFuture())
+      .thenReturn(Future.succeededFuture());
+
+    var result = migrationService.runMigrationForIds(Set.of("h1", "h2", "h3")).toCompletionStage()
+      .toCompletableFuture().join();
+
+    assertEquals(2, result.processed());
+    assertEquals(1, result.failed());
+    verify(postgresClient, times(3)).withTrans(any());
   }
 
   @Test

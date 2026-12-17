@@ -216,12 +216,14 @@ These environment variables configure the module interaction with S3-compatible 
 * `S3_LOCAL_SUB_PATH` (default value - `mod-inventory-storage`)
 * `ECS_TLR_FEATURE_ENABLED` (default value - `false`)
 
-These environment variables configure background migrations that keep their progress in the
-`async_background_migration_state` table (`instanceStatisticalCodes`, `holdingsStatisticalCodes`). The values apply to every such migration:
-* `BACKGROUND_MIGRATION_CHUNK_SIZE` (default value - `1000`) - number of records processed in one chunk transaction
-* `BACKGROUND_MIGRATION_WORK_MEM_MB` (default value - `64`) - `work_mem` in MB set locally for the chunk transaction
-* `BACKGROUND_MIGRATION_PAUSE_MS` (default value - `1000`) - pause between chunks and between retries in milliseconds
-* `BACKGROUND_MIGRATION_RETRIES` (default value - `2`) - number of retries of a failed chunk before the migration is marked `FAILED`
+These environment variables configure async migrations (`POST /inventory-storage/migrations/jobs`):
+* `ASYNC_MIGRATION_CONSUMER_CONCURRENCY` (default value - `5`) - maximum number of records processed at the same time by one async migration consumer
+* `ASYNC_MIGRATION_AUTO_START_MAX_ATTEMPTS` (default value - `3`) - maximum number of automatically started jobs per migration; when it is reached, an interrupted migration is not started again on module start
+* `ASYNC_MIGRATION_JOB_STATUS_CACHE_SECONDS` (default value - `30`) - how long a consumer caches the job status; messages of a cancelled job are dropped after this time at the latest
+
+The publishing of every running migration keeps one database connection open until all its ids are published,
+so `DB_MAXPOOLSIZE` must be larger than the number of migrations published at the same time
+(three after the upgrade from Sunflower).
 
 # Local Deployment using Docker
 

@@ -17,6 +17,7 @@ import org.folio.services.consortium.ServicePointSynchronizationVerticle;
 import org.folio.services.consortium.ShadowInstanceSynchronizationVerticle;
 import org.folio.services.consortium.SynchronizationVerticle;
 import org.folio.services.migration.async.AsyncMigrationConsumerVerticle;
+import org.folio.services.migration.async.AsyncMigrationStartupCheck;
 import org.folio.services.s3storage.FolioS3ClientFactory;
 import org.folio.services.s3storage.FolioS3ClientFactory.S3ConfigType;
 import org.folio.services.setting.SettingUpdateConsumerVerticle;
@@ -38,6 +39,7 @@ public class InitApiImpl implements InitAPI {
       .compose(v -> initSynchronizationVerticle(vertx, getConsortiumDataCache(context)))
       .compose(v -> initServicePointSynchronizationVerticle(vertx, getConsortiumDataCache(context)))
       .compose(v -> initSettingUpdateConsumerVerticle(vertx, getSettingCache(context)))
+      .onSuccess(v -> AsyncMigrationStartupCheck.runOnce(context))
       .map(true)
       .onComplete(handler);
   }

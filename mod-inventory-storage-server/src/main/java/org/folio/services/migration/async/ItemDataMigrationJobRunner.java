@@ -4,18 +4,15 @@ import static java.lang.String.format;
 import static org.folio.rest.impl.ItemStorageApi.ITEM_TABLE;
 import static org.folio.services.migration.MigrationName.ITEM_DATA_MIGRATION;
 
-import io.vertx.core.Future;
-import io.vertx.sqlclient.Row;
-import io.vertx.sqlclient.RowStream;
 import java.util.Collections;
 import java.util.List;
 import org.folio.rest.jaxrs.model.AffectedEntity;
-import org.folio.rest.persist.Conn;
-import org.folio.utils.DatabaseUtils;
 
 public class ItemDataMigrationJobRunner extends AbstractAsyncMigrationJobRunner {
 
-  private static final String SELECT_SQL = "SELECT DISTINCT(holdingsrecordid) as id FROM %s;";
+  private static final String SELECT_SQL =
+    "SELECT DISTINCT holdingsrecordid AS id FROM %s WHERE holdingsrecordid IS NOT NULL";
+  private static final String COUNT_SQL = "SELECT count(DISTINCT holdingsrecordid) FROM %s";
 
   @Override
   public String getMigrationName() {
@@ -28,8 +25,12 @@ public class ItemDataMigrationJobRunner extends AbstractAsyncMigrationJobRunner 
   }
 
   @Override
-  protected Future<RowStream<Row>> openStream(String schemaName, Conn connection) {
-    var query = format(SELECT_SQL, schemaName + "." + ITEM_TABLE);
-    return DatabaseUtils.selectStream(connection, query);
+  protected String selectSql(String schemaName) {
+    return format(SELECT_SQL, schemaName + "." + ITEM_TABLE);
+  }
+
+  @Override
+  protected String countSql(String schemaName) {
+    return format(COUNT_SQL, schemaName + "." + ITEM_TABLE);
   }
 }

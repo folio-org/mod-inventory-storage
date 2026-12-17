@@ -123,6 +123,21 @@ public class CommonDomainEventPublisher<T> {
     }
   }
 
+  /**
+   * Publishes every record of the stream and counts only the records acknowledged by Kafka.
+   * The future completes after the stream has ended and every send is acknowledged. It fails on the first
+   * failed send, on a stream error, or when the progress handler fails. The progress handler receives the number
+   * of acknowledged records.
+   */
+  public <R> Future<Long> publishStreamAcknowledged(ReadStream<R> readStream,
+                                                    Function<R, KafkaProducerRecordBuilder<String, Object>> mapper,
+                                                    LongFunction<Future<?>> progressHandler) {
+    var kafkaProducer = getOrCreateProducer(kafkaTopic, "stream_");
+    return new AcknowledgedStreamPublisher<R>(readStream, kafkaProducer,
+      rec -> mapper.apply(rec).topic(kafkaTopic).propagateOkapiHeaders(okapiHeaders).build(), progressHandler)
+      .publish();
+  }
+
   Future<Void> publishRecordUpdated(String instanceId, T oldRecord, T newRecord) {
     final DomainEvent<T> domainEvent = updateEvent(oldRecord, newRecord, tenantId(okapiHeaders));
 

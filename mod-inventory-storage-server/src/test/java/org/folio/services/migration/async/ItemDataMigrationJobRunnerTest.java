@@ -46,7 +46,14 @@ class ItemDataMigrationJobRunnerTest {
 
     jobRunner.openStream(schemaName, mockConnection);
 
-    verify(mockConnection).selectStream(eq("SELECT DISTINCT(holdingsrecordid) as id FROM test_schema.item;"),
+    verify(mockConnection).selectStream(
+      eq("SELECT DISTINCT holdingsrecordid AS id FROM test_schema.item WHERE holdingsrecordid IS NOT NULL"),
       any(), any());
+  }
+
+  @Test
+  void testCountSql() {
+    assertEquals("SELECT count(DISTINCT holdingsrecordid) FROM test_schema.item",
+      jobRunner.countSql("test_schema"));
   }
 }

@@ -35,6 +35,7 @@ import io.vertx.core.Handler;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Row;
+import io.vertx.sqlclient.RowIterator;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.RowStream;
 import io.vertx.sqlclient.Tuple;
@@ -159,22 +160,6 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
   }
 
   @Test
-  public void stateRowExistsAfterTenantInit() {
-    var rows = get(getPostgresClient().execute("SELECT status FROM "
-      + getPostgresClient().getSchemaName() + ".async_background_migration_state WHERE name = '"
-      + MigrationName.INSTANCE_STATISTICAL_CODES.getValue() + "'"));
-    assertThat(rows.rowCount(), is(1));
-  }
-
-  @Test
-  public void stateRowExistsAfterTenantInitForHoldings() {
-    var rows = get(getPostgresClient().execute("SELECT status FROM "
-      + getPostgresClient().getSchemaName() + ".async_background_migration_state WHERE name = '"
-      + MigrationName.HOLDINGS_STATISTICAL_CODES.getValue() + "'"));
-    assertThat(rows.rowCount(), is(1));
-  }
-
-  @Test
   public void canGetAllAvailableMigrationJobs() {
     asyncMigration.postMigrationJob(new AsyncMigrationJobRequest()
       .withMigrations(List.of(ITEM_SHELVING_ORDER_MIGRATION.getValue())));
@@ -185,19 +170,8 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
 
   @Test
   public void canCancelMigration() {
-    var rowStream = new TestRowStream(5_000_000);
-    var migrationJob = migrationJob();
-    var postgresClient = spy(getPostgresClient());
-    var connection = mock(Conn.class);
-
-    when(postgresClient.withTrans(any()))
-      .thenAnswer(invocation -> invocation.<Function<Conn, Future<Object>>>getArgument(0)
-        .apply(connection));
-
-    when(connection.selectStream(anyString(), any(Tuple.class), any())).thenAnswer(invocation -> {
-      invocation.<Handler<RowStream<Row>>>getArgument(2).handle(rowStream);
-      return succeededFuture();
-    });
+    final var migrationJob = migrationJob();
+    var postgresClient = mockPublishingTransaction(5_000_000);
 
     get(repository.save(migrationJob.getId(), migrationJob).toCompletionStage()
       .toCompletableFuture());
@@ -205,6 +179,8 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
     jobRunner().startAsyncMigration(migrationJob,
       new AsyncMigrationContext(amc, ITEM_SHELVING_ORDER_MIGRATION.getValue()));
 
+    await().atMost(60, SECONDS).until(() -> asyncMigration.getMigrationJob(migrationJob.getId())
+      .getPublished().stream().mapToInt(AsyncMigrationJobCounts::getCount).sum() >= 1000);
     asyncMigration.cancelMigrationJob(migrationJob.getId());
 
     await().until(() -> asyncMigration.getMigrationJob(migrationJob.getId())
@@ -214,6 +190,43 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
 
     assertThat(job.getJobStatus(), is(CANCELLED));
     assertThat(job.getPublished().getFirst().getCount(), greaterThanOrEqualTo(1000));
+    assertThat(job.getTotal().getFirst().getCount(), is(5_000_000));
+    assertThat(job.getFinishedDate(), notNullValue());
+  }
+
+  /**
+   * PostgresClient whose publishing transaction streams the given number of generated rows.
+   */
+  private PostgresClient mockPublishingTransaction(int numberOfRecords) {
+    var rowStream = new TestRowStream(numberOfRecords);
+    var postgresClient = spy(getPostgresClient());
+    var connection = mock(Conn.class);
+    when(postgresClient.withTrans(any()))
+      .thenAnswer(invocation -> invocation.<Function<Conn, Future<Object>>>getArgument(0)
+        .apply(connection));
+    when(connection.selectStream(anyString(), any(Tuple.class), any())).thenAnswer(invocation -> {
+      invocation.<Handler<RowStream<Row>>>getArgument(2).handle(rowStream);
+      return succeededFuture();
+    });
+    // SET TRANSACTION and the count query
+    var countRows = singleRowSet(row -> when(row.getLong(0)).thenReturn((long) numberOfRecords));
+    when(connection.execute(anyString())).thenReturn(succeededFuture(countRows));
+    // the advisory lock
+    var lockRows = singleRowSet(row -> when(row.getBoolean("locked")).thenReturn(true));
+    when(connection.execute(anyString(), any(Tuple.class))).thenReturn(succeededFuture(lockRows));
+    return postgresClient;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static RowSet<Row> singleRowSet(java.util.function.Consumer<Row> rowSetup) {
+    var row = mock(Row.class);
+    rowSetup.accept(row);
+    var iterator = mock(RowIterator.class);
+    when(iterator.hasNext()).thenReturn(true, false);
+    when(iterator.next()).thenReturn(row);
+    var rowSet = mock(RowSet.class);
+    when(rowSet.iterator()).thenReturn(iterator);
+    return rowSet;
   }
 
   private void testMigration(MigrationName migration, int expectedCount) {
