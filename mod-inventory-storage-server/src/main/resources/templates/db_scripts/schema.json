@@ -1376,12 +1376,12 @@
     {
       "run": "after",
       "snippetPath": "statistical-code/skip-null-codes-in-instance-trigger.sql",
-      "fromModuleVersion": "31.0.1"
+      "fromModuleVersion": "30.0.11"
     },
     {
       "run": "after",
       "snippetPath": "statistical-code/skip-null-codes-in-holdings-trigger.sql",
-      "fromModuleVersion": "31.0.1"
+      "fromModuleVersion": "30.0.11"
     }
   ]
 }
