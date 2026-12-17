@@ -16,20 +16,20 @@ import org.folio.rest.persist.Conn;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class ItemOrderMigrationJobRunnerTest {
+class ItemDataMigrationJobRunnerTest {
 
-  private ItemOrderMigrationJobRunner jobRunner;
+  private ItemDataMigrationJobRunner jobRunner;
   private Conn mockConnection;
 
   @BeforeEach
   void setUp() {
-    jobRunner = new ItemOrderMigrationJobRunner();
+    jobRunner = new ItemDataMigrationJobRunner();
     mockConnection = mock(Conn.class);
   }
 
   @Test
   void testGetMigrationName() {
-    assertEquals("itemOrderMigration", jobRunner.getMigrationName());
+    assertEquals("itemDataMigration", jobRunner.getMigrationName());
   }
 
   @Test
@@ -46,7 +46,14 @@ class ItemOrderMigrationJobRunnerTest {
 
     jobRunner.openStream(schemaName, mockConnection);
 
-    verify(mockConnection).selectStream(eq("SELECT DISTINCT(holdingsrecordid) as id FROM test_schema.item;"),
+    verify(mockConnection).selectStream(
+      eq("SELECT DISTINCT holdingsrecordid AS id FROM test_schema.item WHERE holdingsrecordid IS NOT NULL"),
       any(), any());
+  }
+
+  @Test
+  void testCountSql() {
+    assertEquals("SELECT count(DISTINCT holdingsrecordid) FROM test_schema.item",
+      jobRunner.countSql("test_schema"));
   }
 }

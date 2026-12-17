@@ -39,6 +39,27 @@
         "$ref": "asyncMigrationJobCounts.json"
       }
     },
+    "total": {
+      "description": "Number of records to process, counted before publishing starts",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "$ref": "asyncMigrationJobCounts.json"
+      }
+    },
+    "failed": {
+      "description": "Number of records that failed to be processed",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "$ref": "asyncMigrationJobCounts.json"
+      }
+    },
+    "autoStarted": {
+      "description": "True if the job was started automatically by the module",
+      "type": "boolean",
+      "default": false
+    },
     "jobStatus": {
       "description": "Overall job status",
       "type": "string",
@@ -48,7 +69,8 @@
         "Ids published",
         "Pending cancel",
         "Cancelled",
-        "Completed"
+        "Completed",
+        "Completed with errors"
       ]
     },
     "submittedDate": {

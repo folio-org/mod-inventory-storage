@@ -1,3 +1,22 @@
+## v30.0.11 IN PROGRESS
+### New APIs versions
+* Provides `async-migration 1.1`
+
+### Features
+* Add async migration `instanceStatisticalCodes` that removes invalid values from `statisticalCodeIds` of instances and populates `instance_statistical_code` ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Add async migration `holdingsStatisticalCodes` that removes invalid values from `statisticalCodeIds` of holdings records and populates `holdings_record_statistical_code`, and add `HOLDINGS` to `affectedEntities` ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
+* `holdingsStatisticalCodes` and `itemDataMigration` remove invalid `statisticalCodeIds` from the parent instance when its trigger fails, so the statistical code cleanup scripts are no longer needed before the upgrade ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Rename `itemOrderMigration` to `itemDataMigration` and extend it to remove invalid `statisticalCodeIds` and call number type IDs from items and populate `item_statistical_code`; `itemOrderMigration` no longer appears in `GET /inventory-storage/migrations` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
+* Remove the upgrade script `cleanupCallNumberTypes.sql`: invalid call number type IDs are removed by `itemDataMigration` ([MODINVSTOR-1635](https://folio-org.atlassian.net/browse/MODINVSTOR-1635))
+* Start `instanceStatisticalCodes`, `holdingsStatisticalCodes` and `itemDataMigration` automatically, one job per migration, on the upgrade from a version below 30.0.0; on module start, a migration whose publishing was interrupted is started again by a new job, up to `ASYNC_MIGRATION_AUTO_START_MAX_ATTEMPTS` automatic jobs ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Async migration jobs: add `total`, `failed` and `autoStarted` fields and the `Completed with errors` status; publish one record per message, count records acknowledged by Kafka, process every record in its own transaction, and process only messages of jobs that are `In progress` or `Ids published` ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+
+### Bug fixes
+* Skip `statisticalCodeIds` that is not an array (e.g. JSON null) and duplicate codes in the instance statistical code trigger so that updates of the instance, its holdings and items do not fail ([MODINVSTOR-1634](https://folio-org.atlassian.net/browse/MODINVSTOR-1634))
+* Skip `statisticalCodeIds` that is not an array (e.g. JSON null) and duplicate codes in the holdings statistical code trigger so that updates of such holdings records do not fail ([MODINVSTOR-1633](https://folio-org.atlassian.net/browse/MODINVSTOR-1633))
+
+---
+
 ## v30.0.10 2026-11-06
 ### Bug fixes
 * Fix HttpClient memory leak in `SettingsService`: reuse shared client instead of creating one per request ([MODINVSTOR-1620](https://folio-org.atlassian.net/browse/MODINVSTOR-1620))

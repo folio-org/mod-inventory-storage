@@ -14,110 +14,101 @@ import org.folio.rest.jaxrs.model.AsyncMigrationJob;
 import org.folio.rest.persist.Conn;
 import org.folio.rest.tools.utils.TenantTool;
 import org.folio.services.domainevent.CommonDomainEventPublisher;
+import org.folio.utils.DatabaseUtils;
 
+/**
+ * Publishes one Kafka message per record id of a migration.
+ * The count query and the cursor run in one REPEATABLE READ transaction, so the number of records to process
+ * ({@code total}) and the published ids come from the same snapshot. The transaction holds an advisory lock
+ * of the migration, which shows that the publisher is alive.
+ */
 public abstract class AbstractAsyncMigrationJobRunner implements AsyncMigrationJobRunner {
 
   public static final String ASYNC_MIGRATION_JOB_ID_HEADER = "async-migration-job-id";
   public static final String ASYNC_MIGRATION_JOB_NAME = "async-migration-job-name";
+  private static final String REPEATABLE_READ_SQL = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ";
+  // a bitmap scan over many rows becomes lossy with the default work_mem and re-reads (and detoasts) rows
+  private static final String WORK_MEM_SQL = "SET LOCAL work_mem = '64MB'";
   private final Logger log = LogManager.getLogger(getClass());
 
   @Override
   public void startAsyncMigration(AsyncMigrationJob migrationJob, AsyncMigrationContext context) {
-    context.getVertxContext().executeBlocking(() -> startMigration(migrationJob, context).result());
+    context.getVertxContext().runOnContext(notUsed -> startMigration(migrationJob, context));
   }
 
-  protected Future<Void> startMigration(AsyncMigrationJob migrationJob, AsyncMigrationContext context) {
-    var migrationService = new AsyncMigrationJobService(context.getVertxContext(), context.getOkapiHeaders());
-    var publisher =
-      new CommonDomainEventPublisher<AsyncMigrationJob>(context.getVertxContext(), context.getOkapiHeaders(),
-        ASYNC_MIGRATION.fullTopicName(tenantId(context.getOkapiHeaders())));
-    var streamingContext = new StreamingContext(migrationJob, context, migrationService, publisher);
+  /**
+   * Counts and publishes the records. Completes with the number of records acknowledged by Kafka.
+   */
+  protected Future<Long> startMigration(AsyncMigrationJob migrationJob, AsyncMigrationContext context) {
+    var jobService = new AsyncMigrationJobService(context.getVertxContext(), context.getOkapiHeaders());
+    var publisher = createPublisher(context);
+    var postgresClient = context.getPostgresClient();
+    var schemaName = postgresClient.getSchemaName();
+    var migrationName = context.getMigrationName();
+    var jobId = migrationJob.getId();
 
-    return streamIdsForMigration(streamingContext)
-      .onSuccess(records -> log.info("All ids for the class has been sent [class={}, idsCount={}]",
-        getClass(), records))
-      .onFailure(error -> log.error("Unable to complete migration for the class [class={}]",
-        getClass(), error))
-      .mapEmpty();
+    return postgresClient.withTrans(conn -> lockAndCount(conn, schemaName, migrationName)
+        .compose(total -> jobService.logTotal(migrationName, total, jobId))
+        .compose(notUsed -> openStream(schemaName, conn))
+        .compose(stream -> publisher.publishStreamAcknowledged(stream,
+            row -> rowToProducerRecord(row, migrationJob, context),
+            published -> jobService.logJobDetails(migrationName, migrationJob, published))
+          .eventually(stream::close)))
+      .onSuccess(published -> {
+        log.info("startMigration:: All ids have been published [migration={}, jobId={}, published={}]",
+          migrationName, jobId, published);
+        jobService.logPublishingCompleted(migrationName, published, jobId);
+      })
+      .onFailure(error -> {
+        log.warn("startMigration:: Unable to publish ids [migration={}, jobId={}]", migrationName, jobId, error);
+        jobService.logJobFail(jobId);
+      });
   }
 
-  protected abstract Future<RowStream<Row>> openStream(String schemaName, Conn connection);
-
-  private Future<Long> streamIdsForMigration(StreamingContext context) {
-    var postgresClient = context.getMigrationContext().getPostgresClient();
-    return postgresClient.withTrans(conn -> openStream(postgresClient.getSchemaName(), conn)
-      .map(context::withStream)
-      .compose(this::processStream)
-      .onComplete(recordsPublished -> {
-        context.stream.close()
-          .onFailure(error -> log.warn("Unable to commit transaction", error));
-        if (recordsPublished.failed()) {
-          log.warn("Unable to publish ids for async migration", recordsPublished.cause());
-          context.getAsyncMigrationService().logJobFail(context.getJobId());
-        } else {
-          log.info("Publishing records for migration completed");
-          context.getAsyncMigrationService()
-            .logPublishingCompleted(context.getMigrationContext().getMigrationName(), recordsPublished.result(),
-              context.getJobId());
-        }
-      }));
+  private static CommonDomainEventPublisher<AsyncMigrationJob> createPublisher(AsyncMigrationContext context) {
+    return new CommonDomainEventPublisher<>(context.getVertxContext(), context.getOkapiHeaders(),
+      ASYNC_MIGRATION.fullTopicName(tenantId(context.getOkapiHeaders())));
   }
 
-  private Future<Long> processStream(StreamingContext context) {
-    return context.getPublisher().publishStream(context.stream,
-      row -> rowToProducerRecord(row, context),
-      recordsPublished -> context.getAsyncMigrationService()
-        .logJobDetails(context.getMigrationContext().getMigrationName(), context.getJob(), recordsPublished));
+  /**
+   * Switches the transaction to REPEATABLE READ with a larger work_mem, takes the publishing lock of the migration
+   * and counts the records.
+   */
+  private Future<Long> lockAndCount(Conn conn, String schemaName, String migrationName) {
+    return conn.execute(REPEATABLE_READ_SQL)
+      .compose(notUsed -> conn.execute(WORK_MEM_SQL))
+      .compose(notUsed -> AsyncMigrationLocks.tryLock(conn,
+        AsyncMigrationLocks.publishingKey(schemaName, migrationName)))
+      .compose(locked -> Boolean.TRUE.equals(locked)
+                         ? conn.execute(countSql(schemaName))
+                         : Future.failedFuture(new IllegalStateException(
+                           "Another publishing of the migration is in progress [migration=" + migrationName + "]")))
+      .map(rows -> rows.iterator().next().getLong(0))
+      .onSuccess(total -> log.info("lockAndCount:: Records to publish [migration={}, total={}]",
+        migrationName, total));
   }
 
-  private KafkaProducerRecordBuilder<String, Object> rowToProducerRecord(Row row, StreamingContext context) {
-    String tenantId = TenantTool.tenantId(context.getMigrationContext().getOkapiHeaders());
+  /**
+   * SELECT of the record ids to publish, the id column must be named {@code id}.
+   */
+  protected abstract String selectSql(String schemaName);
+
+  /**
+   * Counts the records returned by {@link #selectSql(String)}.
+   */
+  protected abstract String countSql(String schemaName);
+
+  protected Future<RowStream<Row>> openStream(String schemaName, Conn connection) {
+    return DatabaseUtils.selectStream(connection, selectSql(schemaName));
+  }
+
+  private KafkaProducerRecordBuilder<String, Object> rowToProducerRecord(Row row, AsyncMigrationJob job,
+                                                                         AsyncMigrationContext context) {
+    String tenantId = TenantTool.tenantId(context.getOkapiHeaders());
     return new KafkaProducerRecordBuilder<String, Object>(tenantId)
       .key(row.getUUID("id").toString())
-      .value(asyncMigrationEvent(context.getJob(), tenantId))
-      .header(ASYNC_MIGRATION_JOB_ID_HEADER, context.getJobId())
-      .header(ASYNC_MIGRATION_JOB_NAME, context.getMigrationContext().getMigrationName());
-  }
-
-  private static final class StreamingContext {
-    private final AsyncMigrationJob job;
-    private final AsyncMigrationContext migrationContext;
-    private final AsyncMigrationJobService migrationService;
-    private final CommonDomainEventPublisher<AsyncMigrationJob> publisher;
-    private RowStream<Row> stream;
-
-    private StreamingContext(AsyncMigrationJob job, AsyncMigrationContext migrationContext,
-                             AsyncMigrationJobService migrationService,
-                             CommonDomainEventPublisher<AsyncMigrationJob> publisher) {
-      this.job = job;
-      this.migrationContext = migrationContext;
-      this.migrationService = migrationService;
-      this.publisher = publisher;
-    }
-
-    public AsyncMigrationContext getMigrationContext() {
-      return migrationContext;
-    }
-
-    public AsyncMigrationJobService getAsyncMigrationService() {
-      return migrationService;
-    }
-
-    public CommonDomainEventPublisher<AsyncMigrationJob> getPublisher() {
-      return publisher;
-    }
-
-    private AbstractAsyncMigrationJobRunner.StreamingContext withStream(RowStream<Row> stream) {
-      this.stream = stream;
-      return this;
-    }
-
-    private String getJobId() {
-      return job.getId();
-    }
-
-    private AsyncMigrationJob getJob() {
-      return job;
-    }
+      .value(asyncMigrationEvent(job, tenantId))
+      .header(ASYNC_MIGRATION_JOB_ID_HEADER, job.getId())
+      .header(ASYNC_MIGRATION_JOB_NAME, context.getMigrationName());
   }
 }
