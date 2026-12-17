@@ -68,7 +68,7 @@ resourceTypes:
         exampleItem: !include  examples/instance_get.json
     get:
       is: [pageable,
-          searchable: {description: "by title (using CQL)",
+          searchable: {description: "Query by CQL. If the query string may exceed 2000 bytes use POST /instance-storage/instances/retrieve instead.",
                         example: "title=\"*uproot*\""},
           ]
       queryParameters:
@@ -201,4 +201,4 @@ resourceTypes:
               strict: false
               value: !include examples/retrieveEntitiesDto.json
         description: |
-          Get Instances by POST request
+          Get Instances by POST request. Same as GET /instance-storage/instances but without length limit for the query parameter.

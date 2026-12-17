@@ -41,7 +41,7 @@ resourceTypes:
              description:
                "Sorting by a foreign table field is not supported; the only exception is a query of this form:
                 'instanceId==\"<UUID>\" sortBy [callNumberPrefix|callNumber|callNumberSuffix|effectiveLocation.name]+'
-                quoting the UUID is optional.",
+                quoting the UUID is optional. If the query string may exceed 2000 bytes use POST /holdings-storage/holdings/retrieve instead.",
              example: "instanceId==\"2b94c631-fca9-4892-a730-03ee529ffe2a\""
            },
           ]
@@ -129,4 +129,4 @@ resourceTypes:
               strict: false
               value: !include examples/retrieveEntitiesDto.json
         description: |
-          Get Holdings by POST request
+          Get Holdings by POST request. Same as GET /holdings-storage/holdings but without length limit for the query parameter.

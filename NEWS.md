@@ -38,6 +38,7 @@
 * Set "permissions: contents: read" in maven.yml ([FOLIO-4553](https://folio-org.atlassian.net/browse/FOLIO-4553))
 * Migrate tests to Junit 6 and improve coverage ([MODINVSTOR-1594](https://folio-org.atlassian.net/browse/MODINVSTOR-1594))
 * Add test for updating subject type with duplicate name ([MODINVSTOR-1595](https://folio-org.atlassian.net/browse/MODINVSTOR-1595))
+* Add RAML documentation for /instance-storage/instances/retrieve, /holdings-storage/holdings/retrieve, /item-storage/items/retrieve
 
 ### Dependencies
 * Bump `folio-kafka-wrapper` from `4.0.0` to `4.1.0`

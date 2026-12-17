@@ -35,7 +35,7 @@ resourceTypes:
         exampleItem: !include  examples/item-storage/item_get.json
     get:
       is: [pageable,
-         searchable: {description: "using CQL (indexes for item and material type)",
+         searchable: {description: "using CQL (indexes for item and material type). If the query string may exceed 2000 bytes use POST /item-storage/items/retrieve instead.",
                         example: "title=\"*uproot*\""},
           ]
     post:
@@ -108,4 +108,4 @@ resourceTypes:
               strict: false
               value: !include examples/retrieveEntitiesDto.json
         description: |
-          Fetch inventory items collection by POST request
+          Fetch inventory items collection by POST request. Same as GET /item-storage/items but without length limit for the query parameter.
