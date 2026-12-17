@@ -131,6 +131,11 @@ public class TenantRefApi extends TenantAPI {
   private void startBackgroundMigrations(TenantAttributes attributes, Context vertxContext,
                                          Map<String, String> headers) {
     if (!shouldAutoStartMigrations(attributes)) {
+      var moduleFrom = attributes.getModuleFrom();
+      var moduleTo = attributes.getModuleTo();
+      log.info("startBackgroundMigrations:: Async migrations are not started automatically, it is done only for"
+          + " the upgrade from a version below {} [moduleFrom={}, moduleTo={}]", AUTO_START_MIGRATIONS_BELOW_VERSION,
+        moduleFrom, moduleTo);
       return;
     }
     try {
