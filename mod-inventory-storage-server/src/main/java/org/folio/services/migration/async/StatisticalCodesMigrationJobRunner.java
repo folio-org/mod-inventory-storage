@@ -9,7 +9,8 @@ import org.folio.rest.jaxrs.model.AffectedEntity;
 /**
  * Publishes the ids of the source records with a non-empty statisticalCodeIds value (JSON null and a missing value
  * are not published). The condition matches the expression index on statisticalCodeIds of the instance table
- * ({@code left(lower(jsonb->>'statisticalCodeIds'), 600)}), so only the records with a non-empty array are read.
+ * ({@code left(lower(jsonb->>'statisticalCodeIds'), 600)}), so only the instances with a non-empty array are read.
+ * The holdings_record table has no such index: the count and the select of holdings records are full table scans.
  */
 public class StatisticalCodesMigrationJobRunner extends AbstractAsyncMigrationJobRunner {
 

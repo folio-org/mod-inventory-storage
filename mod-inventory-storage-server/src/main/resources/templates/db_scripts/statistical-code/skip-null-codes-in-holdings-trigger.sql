@@ -1,7 +1,8 @@
 -- Redefine the function of trg_update_holdings_record_statistical_code (see create-populate-triggers.sql):
 -- statisticalCodeIds that is not an array (e.g. JSON null) and duplicate codes are skipped instead of failing
 -- the UPDATE. A code that does not exist in statistical_code still fails on the foreign key.
--- No migration rewrites holdings jsonb, so without this any later update of such a holdings record would fail.
+-- holdingsStatisticalCodes removes invalid codes from holdings jsonb, but it does not change JSON null or other
+-- non-array values, so without this any later update of such a holdings record would fail.
 CREATE OR REPLACE FUNCTION ${myuniversity}_${mymodule}.update_holdings_record_statistical_code()
     RETURNS trigger AS
 $$
