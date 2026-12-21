@@ -308,7 +308,8 @@ public class ItemDataMigrationServiceTest {
         .put("callNumber", "abc"));
 
     assertTrue(ItemDataMigrationService.fixCallNumberTypeIds(item, valid));
-    assertFalse(item.containsKey("itemLevelCallNumberTypeId"));
+    // a valid id in upper case is kept, the foreign key compares uuid values
+    assertEquals("AAAAAAAA-1111-1111-1111-111111111111", item.getString("itemLevelCallNumberTypeId"));
     assertFalse(item.getJsonObject("effectiveCallNumberComponents").containsKey("typeId"));
     assertEquals("abc", item.getJsonObject("effectiveCallNumberComponents").getString("callNumber"));
   }

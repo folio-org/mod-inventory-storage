@@ -115,7 +115,7 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
     assertThat(resultA.getInteger("order"), is(3));
     assertThat(resultA.getJsonArray("statisticalCodeIds"), is(new JsonArray().add(data.upperCode())));
     assertThat(resultB.getJsonArray("statisticalCodeIds"), is(new JsonArray().add(data.validCode().toString())));
-    assertFalse(resultA.containsKey("itemLevelCallNumberTypeId"));
+    assertThat(resultA.getString("itemLevelCallNumberTypeId"), is(data.validType().toString().toUpperCase()));
     assertTrue(resultB.containsKey("itemLevelCallNumberTypeId"));
     assertThat(resultB.getJsonObject("effectiveCallNumberComponents").getString("typeId"),
       is(data.validType().toString()));

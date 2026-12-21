@@ -208,7 +208,7 @@ public class ItemDataMigrationService extends AsyncBaseMigrationService {
       return false;
     }
     var value = holder.getValue(field);
-    if (value == null || value instanceof String str && validIds.contains(str)) {
+    if (value == null || value instanceof String str && validIds.contains(str.toLowerCase())) {
       return false;
     }
     log.debug("Item {}: field {}, removed value: {}", () -> owner.getString("id"), () -> field, () -> value);
