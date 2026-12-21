@@ -221,9 +221,13 @@ These environment variables configure async migrations (`POST /inventory-storage
 * `ASYNC_MIGRATION_AUTO_START_MAX_ATTEMPTS` (default value - `3`) - maximum number of automatically started jobs per migration; when it is reached, an interrupted migration is not started again on module start
 * `ASYNC_MIGRATION_JOB_STATUS_CACHE_SECONDS` (default value - `30`) - how long a consumer caches the job status; messages of a cancelled job are dropped after this time at the latest
 
-The publishing of every running migration keeps one database connection open until all its ids are published,
-so `DB_MAXPOOLSIZE` must be larger than the number of migrations published at the same time
-(three after the upgrade from Sunflower).
+The connection pool (`DB_MAXSHAREDPOOLSIZE`, or `DB_MAXPOOLSIZE` when the shared pool is not used) should have
+about 50 connections while the migrations run. After the upgrade from Sunflower three migrations are published
+at the same time; the publishing of every migration keeps one connection open until all its ids are published and
+uses another one to store the progress, and the consumers process up to `ASYNC_MIGRATION_CONSUMER_CONCURRENCY`
+records at the same time.
+
+A running migration job can be stopped with `DELETE /inventory-storage/migrations/jobs/{id}`.
 
 # Local Deployment using Docker
 
