@@ -48,15 +48,19 @@ public final class AsyncMigrationJobService {
     MigrationName.ITEM_DATA_MIGRATION.getValue());
 
   /**
-   * Statuses that are never changed again.
-   */
-  public static final Set<JobStatus> FINAL_STATUSES =
-    Set.of(COMPLETED, COMPLETED_WITH_ERRORS, CANCELLED, ID_PUBLISHING_FAILED);
-
-  /**
-   * Statuses of a job whose messages are processed by the consumers.
+   * Statuses of a job that is not finished yet; such a job gets "Completed" or "Completed with errors"
+   * when all its records are handled.
    */
   public static final Set<JobStatus> ACTIVE_STATUSES = Set.of(IN_PROGRESS, IDS_PUBLISHED);
+
+  /**
+   * Statuses of a job whose messages are processed by the consumers. A job can get "Completed" before its last
+   * messages are processed: Kafka delivers at least once, so the records delivered again (after an error,
+   * a rebalance or a restart) are counted again. Such messages are still processed, the processing is idempotent.
+   * The messages of a cancelled, cancelling or failed job are dropped.
+   */
+  public static final Set<JobStatus> PROCESSED_STATUSES =
+    Set.of(IN_PROGRESS, IDS_PUBLISHED, COMPLETED, COMPLETED_WITH_ERRORS);
 
   private static final Logger log = LogManager.getLogger(AsyncMigrationJobService.class);
   private static final List<AsyncMigrationJobRunner> MIGRATION_JOB_RUNNERS = List
@@ -250,9 +254,16 @@ public final class AsyncMigrationJobService {
 
   /**
    * Sets "Completed" or "Completed with errors" when every migration of an active job has its total
-   * and all those records are processed or failed.
+   * and all those records are processed or failed. A "Completed" job gets "Completed with errors" when failed
+   * records are counted after the completion (see {@link #PROCESSED_STATUSES}); its finished date is not changed.
    */
   static void updateCompletion(AsyncMigrationJob job) {
+    if (job.getJobStatus() == COMPLETED) {
+      if (totalFailed(job) > 0) {
+        job.setJobStatus(COMPLETED_WITH_ERRORS);
+      }
+      return;
+    }
     if (!ACTIVE_STATUSES.contains(job.getJobStatus())) {
       return;
     }
@@ -263,8 +274,11 @@ public final class AsyncMigrationJobService {
         return;
       }
     }
-    var failed = job.getFailed().stream().mapToInt(AsyncMigrationJobCounts::getCount).sum();
-    job.withJobStatus(failed > 0 ? COMPLETED_WITH_ERRORS : COMPLETED).setFinishedDate(new Date());
+    job.withJobStatus(totalFailed(job) > 0 ? COMPLETED_WITH_ERRORS : COMPLETED).setFinishedDate(new Date());
+  }
+
+  private static int totalFailed(AsyncMigrationJob job) {
+    return job.getFailed().stream().mapToInt(AsyncMigrationJobCounts::getCount).sum();
   }
 
   static boolean isAutoStartedJobOf(AsyncMigrationJob job, String migrationName) {

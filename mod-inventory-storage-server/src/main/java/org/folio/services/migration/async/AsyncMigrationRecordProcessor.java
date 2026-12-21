@@ -29,7 +29,8 @@ import org.folio.services.migration.MigrationName;
 /**
  * Processes the async migration messages of one poll. Every message carries one record id;
  * the job id and the migration name are taken from the message headers, the job status from the database.
- * Only messages of jobs in "In progress" or "Ids published" are processed, the others are dropped.
+ * Messages of jobs in {@link AsyncMigrationJobService#PROCESSED_STATUSES} are processed, including "Completed" jobs
+ * that got their status before their last messages were processed; the others are dropped.
  */
 public final class AsyncMigrationRecordProcessor {
 
@@ -84,8 +85,9 @@ public final class AsyncMigrationRecordProcessor {
     var count = ids.size();
     return getJobStatus(key)
       .compose(status -> {
-        if (status == null || !AsyncMigrationJobService.ACTIVE_STATUSES.contains(status)) {
-          log.debug("processGroup:: Dropping {} messages of an inactive job [{}, status={}]", count, key, status);
+        if (!shouldProcess(status)) {
+          log.debug("processGroup:: Dropping {} messages of a cancelled or failed job [{}, status={}]",
+            count, key, status);
           return Future.succeededFuture();
         }
         var headers = headers(key.tenantId());
@@ -97,6 +99,14 @@ public final class AsyncMigrationRecordProcessor {
         return service.runMigrationForIds(ids)
           .compose(result -> logResult(key, headers, result));
       });
+  }
+
+  /**
+   * Returns true for the statuses of {@link AsyncMigrationJobService#PROCESSED_STATUSES}; a missing job
+   * is treated as cancelled.
+   */
+  static boolean shouldProcess(JobStatus status) {
+    return status != null && AsyncMigrationJobService.PROCESSED_STATUSES.contains(status);
   }
 
   private Future<Void> logResult(JobKey key, Map<String, String> headers, MigrationBatchResult result) {

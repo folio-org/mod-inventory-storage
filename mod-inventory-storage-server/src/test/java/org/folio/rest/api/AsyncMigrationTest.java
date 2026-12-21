@@ -5,6 +5,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.folio.okapi.common.XOkapiHeaders.TENANT;
 import static org.folio.rest.jaxrs.model.AsyncMigrationJob.JobStatus.CANCELLED;
+import static org.folio.rest.jaxrs.model.AsyncMigrationJob.JobStatus.COMPLETED;
 import static org.folio.rest.jaxrs.model.AsyncMigrationJob.JobStatus.IN_PROGRESS;
 import static org.folio.rest.persist.PgUtil.postgresClient;
 import static org.folio.rest.support.http.InterfaceUrls.holdingsStorageUrl;
@@ -63,6 +64,7 @@ import org.folio.rest.support.builders.StatisticalCodeBuilder;
 import org.folio.rest.support.sql.TestRowStream;
 import org.folio.services.migration.MigrationName;
 import org.folio.services.migration.async.AsyncMigrationContext;
+import org.folio.services.migration.async.ItemDataMigrationJobRunner;
 import org.folio.services.migration.async.ReferenceIdsCache;
 import org.folio.services.migration.async.ShelvingOrderMigrationJobRunner;
 import org.junit.Before;
@@ -215,6 +217,47 @@ public class AsyncMigrationTest extends TestBaseWithInventoryUtil {
     assertThat(job.getPublished().getFirst().getCount(), greaterThanOrEqualTo(1000));
     assertThat(job.getTotal().getFirst().getCount(), is(5_000_000));
     assertThat(job.getFinishedDate(), notNullValue());
+  }
+
+  @Test
+  public void canProcessMessagesOfJobCompletedBeforeItsLastRecords() {
+    final var data = prepareCorruptedItems();
+    final var schema = TENANT_ID + "_mod_inventory_storage";
+    var pgClient = getPostgresClient();
+    // records delivered again were counted, so the job got "Completed" while its messages are still in Kafka
+    var migrationJob = new AsyncMigrationJob()
+      .withId(UUID.randomUUID().toString())
+      .withJobStatus(COMPLETED)
+      .withMigrations(List.of(ITEM_DATA_MIGRATION.getValue()))
+      .withTotal(counts(ITEM_DATA_MIGRATION, 1))
+      .withProcessed(counts(ITEM_DATA_MIGRATION, 1))
+      .withSubmittedDate(new Date())
+      .withFinishedDate(new Date());
+    get(repository.save(migrationJob.getId(), migrationJob).toCompletionStage().toCompletableFuture());
+
+    var amc = new AsyncMigrationContext(getContext(), okapiHeaders(), pgClient);
+    new ItemDataMigrationJobRunner().startAsyncMigration(migrationJob,
+      new AsyncMigrationContext(amc, ITEM_DATA_MIGRATION.getValue()));
+
+    await().atMost(25, SECONDS).until(() -> processedCount(migrationJob.getId()) > 1);
+
+    var job = asyncMigration.getMigrationJob(migrationJob.getId());
+    assertThat(job.getJobStatus(), is(COMPLETED));
+    assertThat(dbItem(pgClient, schema, data.itemA()).getJsonArray("statisticalCodeIds"),
+      is(new JsonArray().add(data.upperCode())));
+    assertThat(statisticalCodeLinks(pgClient, schema), containsInAnyOrder(data.itemA() + ":" + data.validCode(),
+      data.itemB() + ":" + data.validCode()));
+  }
+
+  private int processedCount(String jobId) {
+    return asyncMigration.getMigrationJob(jobId).getProcessed().stream()
+      .mapToInt(AsyncMigrationJobCounts::getCount).sum();
+  }
+
+  private static List<AsyncMigrationJobCounts> counts(MigrationName migration, int count) {
+    var counts = new ArrayList<AsyncMigrationJobCounts>();
+    counts.add(new AsyncMigrationJobCounts().withMigrationName(migration.getValue()).withCount(count));
+    return counts;
   }
 
   /**
