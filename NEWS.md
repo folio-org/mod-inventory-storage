@@ -1,4 +1,4 @@
-## v30.0.11 IN PROGRESS
+## v30.0.11 2026-12-24
 ### New APIs versions
 * Provides `async-migration 1.1`
 
