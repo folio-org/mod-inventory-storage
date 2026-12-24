@@ -2,8 +2,10 @@ package org.folio.services.migration;
 
 public enum MigrationName {
 
-  ITEM_ORDER_MIGRATION("itemOrderMigration"),
-  ITEM_SHELVING_ORDER_MIGRATION("itemShelvingOrderMigration");
+  ITEM_DATA_MIGRATION("itemDataMigration"),
+  ITEM_SHELVING_ORDER_MIGRATION("itemShelvingOrderMigration"),
+  INSTANCE_STATISTICAL_CODES("instanceStatisticalCodes"),
+  HOLDINGS_STATISTICAL_CODES("holdingsStatisticalCodes");
 
   private final String value;
 

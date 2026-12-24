@@ -29,5 +29,19 @@ public class TenantRefApiTest {
     tenantAttributes = new TenantAttributes().withModuleFrom("mod-foo-" + migratingFromVersion);
     assertThat(TenantRefApi.isNew(tenantAttributes, featureVersion), is(expected));
   }
-}
 
+  @Parameters({
+    "null                               , false",
+    "mod-inventory-storage-29.1.0       , true",
+    "mod-inventory-storage-29.1.7       , true",
+    "mod-inventory-storage-30.0.0       , false",
+    "mod-inventory-storage-30.0.10      , false",
+    "mod-inventory-storage-30.0.11-SNAPSHOT, false",
+  })
+  @Test
+  public void shouldAutoStartMigrations(@Nullable String moduleFrom, boolean expected) {
+    var tenantAttributes = new TenantAttributes().withModuleFrom(moduleFrom)
+      .withModuleTo("mod-inventory-storage-30.0.11");
+    assertThat(TenantRefApi.shouldAutoStartMigrations(tenantAttributes), is(expected));
+  }
+}
